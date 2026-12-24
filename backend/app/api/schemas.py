@@ -1,0 +1,163 @@
+from datetime import date, datetime, time
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.availability.calendar import DayKind
+from app.availability.engine import Access, EndsBecause, Status
+
+Flag = Literal["access_not_confirmed", "rarely_scheduled"]
+WarningCode = Literal[
+    "demo_data", "stale_data", "special_date", "outside_hours", "unassigned_classes"
+]
+
+
+class Notice(BaseModel):
+    code: WarningCode
+    message: str
+
+
+class DataStatus(BaseModel):
+    provider: str
+    is_demo: bool
+    is_stale: bool
+    is_complete: bool = Field(
+        description="The last import fetched every section the provider reported. Classes "
+        "without an assigned room are counted in unassigned_classes."
+    )
+    data_as_of: datetime = Field(description="When the schedule was read from its source.")
+    refreshed_at: datetime
+    unassigned_classes: int
+
+
+class CalendarStatus(BaseModel):
+    date: date
+    kind: DayKind
+    timetable_applies: bool
+    message: str | None
+    next_class_day: date | None
+
+
+class TermInfo(BaseModel):
+    id: str
+    name: str
+    starts_on: date
+    ends_on: date
+
+
+class Metadata(BaseModel):
+    queried_at: datetime
+    timezone: Literal["America/New_York"] = "America/New_York"
+    term: TermInfo
+    data: DataStatus
+    calendar: CalendarStatus
+    eligible_rooms: int
+    warnings: list[Notice]
+
+
+class BuildingSummary(BaseModel):
+    code: str
+    name: str
+    latitude: float | None
+    longitude: float | None
+    room_count: int
+
+
+class BuildingRef(BaseModel):
+    code: str
+    name: str
+    latitude: float | None
+    longitude: float | None
+
+
+class RoomSummary(BaseModel):
+    id: str
+    number: str
+    building: BuildingRef
+    room_type: str | None = Field(description="Null when unknown.")
+    capacity: int | None = Field(description="Null when unknown.")
+    features: list[str] | None = Field(description="Null when unknown.")
+    rarely_scheduled: bool
+
+
+class RoomAvailability(BaseModel):
+    room: RoomSummary
+    at: datetime
+    status: Status
+    access: Access
+    interval_start: datetime
+    interval_end: datetime
+    available_minutes: int
+    ends_because: EndsBecause | None
+    next_class_start: datetime | None
+    next_free_start: datetime | None
+    next_free_end: datetime | None
+    distance_meters: int | None = None
+    flags: list[Flag]
+
+
+class AvailabilityList(BaseModel):
+    meta: Metadata
+    at: datetime
+    total: int
+    limit: int
+    offset: int
+    results: list[RoomAvailability]
+
+
+class BuildingList(BaseModel):
+    total: int
+    results: list[BuildingSummary]
+
+
+class RoomList(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    results: list[RoomSummary]
+
+
+class BuildingDetail(BuildingSummary):
+    rooms: list[RoomSummary]
+
+
+class ScheduledClass(BaseModel):
+    weekday: int = Field(description="Monday is 0.")
+    starts_at: time
+    ends_at: time
+    course: str
+    title: str | None
+    kind: str
+    section_count: int
+    starts_on: date
+    ends_on: date
+
+
+class PublishedHours(BaseModel):
+    weekday: int
+    opens: time | None = Field(description="Null when published as closed.")
+    closes: time | None
+    building_specific: bool
+    source_url: str
+
+
+class RoomDetail(BaseModel):
+    meta: Metadata
+    room: RoomSummary
+    now: RoomAvailability
+    week: list[ScheduledClass]
+    hours: list[PublishedHours]
+
+
+class TimelineSegment(BaseModel):
+    start: datetime
+    end: datetime
+    status: Status
+
+
+class Timeline(BaseModel):
+    meta: Metadata
+    room: RoomSummary
+    date: date
+    segments: list[TimelineSegment]
+    classes: list[ScheduledClass]

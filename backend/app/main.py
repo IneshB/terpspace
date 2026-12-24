@@ -1,8 +1,48 @@
-from fastapi import FastAPI
+import logging
+import time
 
-app = FastAPI(title="TerpSpace API", version="0.1.0")
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from sqlalchemy import text
+
+from app.api import errors
+from app.api.routes import SessionDep, router
+from app.config import get_settings
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("terpspace.request")
+
+app = FastAPI(
+    title="TerpSpace API",
+    version="0.1.0",
+    description="Classrooms at the University of Maryland, College Park that are scheduled to be "
+    "free. Independent student project, not affiliated with the university. A free interval means "
+    "no class is listed; it does not mean the room is empty, unlocked or open to you.",
+)
+errors.install(app)
+app.include_router(router)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origins, allow_methods=["GET"])
+
+
+@app.middleware("http")
+async def log_request(request: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    # The query string is left out because it can hold a location.
+    log.info(
+        "method=%s path=%s status=%d ms=%.1f",
+        request.method,
+        request.url.path,
+        response.status_code,
+        (time.perf_counter() - started) * 1000,
+    )
+    return response
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health(session: SessionDep) -> dict[str, str]:
+    """Healthy means the database answers. See /api/v1/metadata for data freshness."""
+    session.execute(text("SELECT 1"))
     return {"status": "ok"}
