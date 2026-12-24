@@ -31,6 +31,7 @@ counts are samples added for the pictures.
 - The same search for any date and time in the term
 - A page per room with its day timeline, weekly classes and access hours
 - Check-ins: say which room you're in, and see how many students are in each free room
+- Can be added to a phone's home screen and opened like an app
 - Distance sorting that keeps your location in the browser
 - Clear answers for spring break, finals, weekends and dates outside the term, instead of guesses
 - Notices when data is old, incomplete or demo data
@@ -48,6 +49,22 @@ Open a room that is scheduled free and choose **I'm in this room**. No account i
 - **Counts are self-reported.** Zero doesn't mean a room is empty. Someone using two browsers, or
   clearing site data, can be counted twice. There is no rate limit or check that a person is
   really there.
+
+## Use it like an app
+
+<img src="docs/images/app-icon.png" alt="TerpSpace app icon" width="96">
+
+<img src="docs/images/install-tip.png" alt="Tip showing how to add TerpSpace to the home screen" width="300">
+
+On a phone, the site shows a small tip that explains this once and stays closed after you close it:
+
+- **iPhone:** tap Share, then Add to Home Screen.
+- **Android:** open the browser menu, then tap Add to Home screen or Install app.
+
+It then has its own icon and opens without browser bars. This needs an HTTPS address. It still needs
+a connection, because nothing is saved for offline use: an old copy could show a room as free when it
+isn't. On an iPhone, the installed app and Safari keep separate data, so someone who checks in
+from both is counted twice.
 
 ## How it works
 
@@ -169,6 +186,7 @@ empty in practice.
   department and be locked.
 - Seats and room features are shown as unknown.
 - Weather closures aren't detected.
+- Installing, full-screen opening and the tip haven't been tried on a real phone.
 - Phone layouts are tested in emulated Chromium, not on real devices or Safari.
 
 ## Privacy and responsible use

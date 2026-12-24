@@ -10,9 +10,17 @@ export const metadata: Metadata = {
   title: { default: "TerpSpace: free classrooms at UMD", template: "%s | TerpSpace" },
   description:
     "Find University of Maryland classrooms that are scheduled to be free, now or later. An independent student project.",
+  appleWebApp: { capable: true, title: "TerpSpace" },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#0e4a3e" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c3129" },
+  ],
+};
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

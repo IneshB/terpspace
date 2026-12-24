@@ -65,7 +65,9 @@ data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by default).
 - `<api>/health` returns `{"status":"ok"}`.
 - `<api>/api/v1/metadata` shows `is_demo: false`, `is_stale: false` and a recent `data_as_of`.
 - The website lists rooms for a class day, for example `/?date=2027-02-03&time=10:30`.
-- The website works on a real phone.
+- The website works on a real phone. Add it to the home screen on an iPhone and an Android phone,
+  then check the icon, the status bar colour, that no browser bars show, and that reopening it later
+  loads a fresh list.
 
 ## New term
 

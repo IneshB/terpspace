@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 const TIMEOUT_MS = 12_000;
@@ -55,12 +55,16 @@ export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
   const [state, setState] = useState<State<T>>({ path: null, data: null, error: null });
   const [attempt, setAttempt] = useState(0);
   const [settled, setSettled] = useState(-1);
+  const loadedAt = useRef(0);
 
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     request<T>(path, controller.signal)
-      .then((data) => setState({ path, data, error: null }))
+      .then((data) => {
+        loadedAt.current = Date.now();
+        setState({ path, data, error: null });
+      })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         const known = error instanceof ApiError ? error : new ApiError("Unexpected error.", 0);
@@ -76,7 +80,14 @@ export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
 
   useEffect(() => {
     if (!refreshMs) return;
-    const tick = () => document.visibilityState === "visible" && reload();
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      // A phone can reopen the app hours later. Don't show that old answer while refreshing.
+      if (Date.now() - loadedAt.current > 2 * refreshMs) {
+        setState({ path: null, data: null, error: null });
+      }
+      reload();
+    };
     const timer = setInterval(tick, refreshMs);
     document.addEventListener("visibilitychange", tick);
     return () => {

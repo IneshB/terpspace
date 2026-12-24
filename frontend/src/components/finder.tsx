@@ -8,6 +8,7 @@ import { isFree, type Position, selectRooms, type Sort } from "@/lib/rooms";
 import { campusParts, formatClock, formatDay, formatTime, isDate, isTime } from "@/lib/time";
 import type { AvailabilityList, BuildingList } from "@/lib/types";
 import { Band, Body } from "./chrome";
+import { InstallTip } from "./install-tip";
 import { RoomCard } from "./room-card";
 import { ErrorPanel, Notices } from "./ui";
 
@@ -211,6 +212,7 @@ export function Finder() {
       </Band>
 
       <Body>
+        <InstallTip />
         <section aria-labelledby="results" className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <button

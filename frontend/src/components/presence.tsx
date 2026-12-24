@@ -42,6 +42,7 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   // Only the newest request may update the page, so a slow refresh can't undo a check-in.
   const latest = useRef<AbortController | null>(null);
+  const loadedAt = useRef(0);
 
   const send = useCallback(async (path: string, visitor: string | null, init?: RequestInit) => {
     latest.current?.abort();
@@ -51,6 +52,7 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
     if (init?.body) headers["Content-Type"] = "application/json";
     try {
       setPresence(await request<Presence>(path, controller.signal, { ...init, headers }));
+      loadedAt.current = Date.now();
       setError(null);
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -66,6 +68,8 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === "visible" && !changing.current) {
+        // Drop counts from before the app was put away, as they are no longer current.
+        if (Date.now() - loadedAt.current > 2 * REFRESH_MS) setPresence(null);
         void send("/presence", visitorId());
       }
     };

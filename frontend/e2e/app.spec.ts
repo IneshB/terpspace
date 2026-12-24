@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { devices, expect, type Page, test } from "@playwright/test";
 
 const cards = (page: Page) =>
   page
@@ -257,6 +257,68 @@ test("an unavailable count never shows as zero and rooms still load", async ({ p
   await page.goto("/");
   await expect(cards(page).first()).toBeVisible();
   await expect(page.getByText(/\d+ here$/)).toHaveCount(0);
+});
+
+test("can be installed as an app", async ({ page, request }) => {
+  await page.goto("/");
+  const client = await page.context().newCDPSession(page);
+  const { installabilityErrors } = await client.send("Page.getInstallabilityErrors");
+  expect(installabilityErrors.filter((e) => e.errorId !== "in-incognito")).toEqual([]);
+  const manifest = await (await request.get("/manifest.webmanifest")).json();
+  expect(manifest).toMatchObject({ short_name: "TerpSpace", display: "standalone" });
+  const apple = await page.locator('link[rel="apple-touch-icon"]').getAttribute("href");
+  expect((await request.get(apple!)).headers()["content-type"]).toBe("image/png");
+});
+
+test("the install tip shows steps on phones and stays closed", async ({ browser }) => {
+  const iphone = devices["iPhone 15"].userAgent;
+  const context = await browser.newContext({ userAgent: iphone });
+  const page = await context.newPage();
+  await page.goto("/");
+  const tip = page.getByRole("region", { name: "Add to home screen" });
+  await tip.getByRole("button", { name: "Show how" }).click();
+  await expect(tip).toContainText("tap Add to Home Screen");
+  await tip.getByRole("button", { name: "Close this tip" }).click();
+  await expect(tip).toHaveCount(0);
+  await page.reload();
+  await expect(cards(page).first()).toBeVisible();
+  await expect(tip).toHaveCount(0);
+  await context.close();
+
+  const installed = await browser.newContext({ userAgent: iphone });
+  await installed.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  const app = await installed.newPage();
+  await app.goto("/");
+  await expect(cards(app).first()).toBeVisible();
+  await expect(app.getByRole("region", { name: "Add to home screen" })).toHaveCount(0);
+  await installed.close();
+});
+
+test("the install tip uses the browser's own prompt when offered", async ({ page }, info) => {
+  await page.goto("/");
+  await expect(cards(page).first()).toBeVisible();
+  const tip = page.getByRole("region", { name: "Add to home screen" });
+  if (info.project.name === "desktop") return expect(tip).toHaveCount(0);
+  await page.evaluate(() => {
+    const event = new Event("beforeinstallprompt", { cancelable: true });
+    Object.assign(event, { prompt: async () => (document.title = "prompted") });
+    window.dispatchEvent(event);
+  });
+  await tip.getByRole("button", { name: "Install" }).click();
+  await expect(page).toHaveTitle("prompted");
+});
+
+test("reopening the app later never shows the old list or counts", async ({ page }) => {
+  await page.goto("/");
+  await expect(cards(page).first()).toContainText(/\d+ here/);
+  // The refresh hangs, as on a weak connection.
+  await page.route("**/api/v1/**", () => {});
+  await page.clock.setFixedTime(new Date("2027-02-03T18:30:00Z"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(cards(page)).toHaveCount(0);
+  await expect(page.getByText("Checking the class schedule…")).toBeVisible();
 });
 
 for (const scheme of ["light", "dark"] as const) {
