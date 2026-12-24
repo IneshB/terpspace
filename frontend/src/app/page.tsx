@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Band, Body } from "@/components/chrome";
 import { Finder, Skeleton } from "@/components/finder";
 
 export default function Home() {
@@ -6,8 +7,12 @@ export default function Home() {
     <Suspense
       fallback={
         <>
-          <h1 className="mb-4 text-2xl font-bold">Study spaces available now</h1>
-          <Skeleton />
+          <Band>
+            <h1 className="text-3xl font-bold">Study spaces available now</h1>
+          </Band>
+          <Body>
+            <Skeleton />
+          </Body>
         </>
       }
     >

@@ -48,6 +48,9 @@ In the repository, open **Settings, Secrets and variables, Actions**.
 - Secret `DATABASE_URL` (required): the connection string.
 - Variable `TERPSPACE_TERM` (optional): defaults to `202701`.
 
+After an update that adds a migration, run `uv run alembic upgrade head` against the database before
+deploying the API. The refresh workflow also does this each time it runs.
+
 `Refresh schedule` runs daily at 09:23 UTC, and can be started from the Actions tab. To change the
 time, edit the cron line in `.github/workflows/ingest.yml`. Without the secret it skips and leaves
 a warning.

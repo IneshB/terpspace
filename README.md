@@ -14,7 +14,8 @@ Maryland.
 
 ## Screenshots
 
-Real Spring 2027 schedule data, with the clock set to Wednesday, February 3, 2027.
+Real Spring 2027 schedule data, with the clock set to Wednesday, February 3, 2027. The student
+counts are samples added for the pictures.
 
 | Find a room | Room page |
 |---|---|
@@ -22,14 +23,31 @@ Real Spring 2027 schedule data, with the clock set to Wednesday, February 3, 202
 
 ![Room list on a computer](docs/images/home-desktop.png)
 
+![Room page on a computer](docs/images/room-desktop.png)
+
 ## Features
 
 - Rooms scheduled free now, longest first, with search and filters for building and length
 - The same search for any date and time in the term
 - A page per room with its day timeline, weekly classes and access hours
+- Check-ins: say which room you're in, and see how many students are in each free room
 - Distance sorting that keeps your location in the browser
 - Clear answers for spring break, finals, weekends and dates outside the term, instead of guesses
 - Notices when data is old, incomplete or demo data
+
+## Check-ins
+
+Open a room that is scheduled free and choose **I'm in this room**. No account is needed.
+
+- **One room at a time.** Each browser has one check-in, enforced by the table's primary key.
+  Checking in somewhere else moves you.
+- **It ends** when you leave, after two hours, or when the room's free time ends, whichever is
+  first.
+- **It never affects availability.** Counts come from their own endpoint and table. "Scheduled
+  free" still comes only from the class schedule.
+- **Counts are self-reported.** Zero doesn't mean a room is empty. Someone using two browsers, or
+  clearing site data, can be counted twice. There is no rate limit or check that a person is
+  really there.
 
 ## How it works
 
@@ -42,6 +60,7 @@ flowchart LR
   db --> engine[Availability engine]
   engine --> api[FastAPI]
   api --> web[Next.js site]
+  web -- check-ins --> api
   jupiterp[Jupiterp API] -. cross-check .-> db
 ```
 
@@ -145,6 +164,7 @@ empty in practice.
 - 291 class meetings had no room assigned yet, so results will change before the term.
 - Hours are published for ESJ and Cambridge Community Center. Every other building uses the
   general classroom hours, labelled as unconfirmed.
+- Student counts can be wrong or faked, as described under Check-ins.
 - Which rooms are general purpose classrooms isn't public, so some listed rooms may belong to a
   department and be locked.
 - Seats and room features are shown as unknown.
@@ -154,6 +174,9 @@ empty in practice.
 ## Privacy and responsible use
 
 - No accounts, tracking or analytics. Location is optional and never leaves the browser.
+- A check-in stores a hash of a random ID kept in the browser, the room and two times. The ID is
+  made on the first check-in. Nothing links it to a name, and ended check-ins are deleted the next
+  time anyone checks in. Room counts are public, so a count of 1 shows that someone may be alone.
 - Instructor names and enrolment numbers are not stored.
 - No clear university rule was found on studying in empty classrooms. The site says this is
   unverified. Don't enter locked rooms, and leave if a class or staff need the space.
@@ -166,7 +189,7 @@ See [docs/deployment.md](docs/deployment.md) for hosting, the database and the d
 
 Not built yet:
 
-- **Version 2:** campus map, student room reports with expiry, favourites, room amenities and
+- **Version 2:** campus map, reports on room conditions, favourites, room amenities and
   notifications.
 - **Final exams:** import the published exam schedule so finals week can be answered.
 - **Reliability estimates:** only after enough reports exist to test them offline. Until then no

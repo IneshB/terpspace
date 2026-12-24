@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { Body } from "@/components/chrome";
 import { RoomView } from "@/components/room-view";
 
 type Props = PageProps<"/rooms/[roomId]">;
@@ -17,7 +18,13 @@ async function Room({ params }: Pick<Props, "params">) {
 
 export default function RoomPage({ params }: Props) {
   return (
-    <Suspense fallback={<p role="status">Loading this room&apos;s schedule…</p>}>
+    <Suspense
+      fallback={
+        <Body>
+          <p role="status">Loading this room&apos;s schedule…</p>
+        </Body>
+      }
+    >
       <Room params={params} />
     </Suspense>
   );

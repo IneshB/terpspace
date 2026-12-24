@@ -8,9 +8,7 @@ const cards = (page: Page) =>
     .filter({ has: page.getByRole("heading") });
 
 async function openFilters(page: Page) {
-  await expect(page.getByRole("searchbox")).toBeVisible();
-  const toggle = page.getByRole("button", { name: /Filters and sorting/ });
-  if (await toggle.isVisible()) await toggle.click();
+  await page.getByRole("button", { name: /^Filters/ }).click();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -24,7 +22,7 @@ test("shows rooms right away, with their limits explained", async ({ page }) => 
   await expect(cards(page).first()).toContainText(/Scheduled free until \d+:\d\d [AP]M/);
   await expect(cards(page).first()).toBeInViewport();
   await expect(page.getByText(/^Demo data:/)).toBeVisible();
-  await expect(page.getByText(/Nobody has checked if rooms are empty/)).toBeVisible();
+  await expect(page.getByText(/Student counts are self-reported/)).toBeVisible();
   await expect(page.getByText(/isn't affiliated with or endorsed by/)).toBeVisible();
   await expect(page.locator("body")).not.toContainText(/guaranteed/i);
 });
@@ -80,6 +78,8 @@ test("filters by building and length", async ({ page }) => {
 test("finds rooms for a chosen date and time, then returns to now", async ({ page }) => {
   await page.goto("/");
   await expect(cards(page).first()).toBeVisible();
+  await expect(page.getByLabel("Date", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Another time" }).click();
   await page.getByLabel("Date", { exact: true }).fill("2027-02-08");
   await page.getByLabel("Time", { exact: true }).fill("14:00");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -143,13 +143,13 @@ test("location stays in the browser", async ({ page, context }) => {
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   await page.goto("/");
-  await openFilters(page);
-  await page.getByRole("button", { name: "Use my location" }).click();
+  const sort = page.getByRole("combobox", { name: "Sort by" });
+  await sort.selectOption("nearest");
   await expect(cards(page).first()).toContainText("Edward St. John");
-  await expect(cards(page).first()).toContainText("in a straight line");
+  await expect(cards(page).first()).toContainText(/mi away/);
   expect(requests.join(" ")).not.toMatch(/38\.98|lat=/);
-  await page.getByRole("button", { name: "Stop using my location" }).click();
-  await expect(page.getByText("in a straight line")).toHaveCount(0);
+  await sort.selectOption("longest");
+  await expect(page.getByText(/mi away/)).toHaveCount(0);
 });
 
 test("works without location permission", async ({ page }) => {
@@ -158,8 +158,7 @@ test("works without location permission", async ({ page }) => {
       fail?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
   });
   await page.goto("/");
-  await openFilters(page);
-  await page.getByRole("button", { name: "Use my location" }).click();
+  await page.getByRole("combobox", { name: "Sort by" }).selectOption("nearest");
   await expect(page.getByText(/Location is off for this site/)).toBeVisible();
   await expect(cards(page).first()).toBeVisible();
 });
@@ -198,6 +197,66 @@ test("can be used with only a keyboard", async ({ page }) => {
   await expect(link).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/rooms\/ESJ-2208/);
+});
+
+test("a student can be in one room at a time, and others see the count", async ({
+  page,
+  browser,
+}, info) => {
+  // Each project uses its own rooms because they share one database.
+  const [first, second] =
+    info.project.name === "phone" ? ["TYD-1136", "TYD-4103"] : ["TYD-1102", "TYD-1108"];
+  const name = (id: string) => id.replace("-", " ");
+  const banner = page.getByRole("region", { name: "Your check-in" });
+  const card = (p: Page, id: string) =>
+    cards(p).filter({ has: p.getByRole("heading", { name: name(id) }) });
+  await page.goto(`/rooms/${first}`);
+  await expect(page.getByRole("heading", { name: "No students checked in" })).toBeVisible();
+  await page.getByRole("button", { name: "I'm in this room" }).click();
+  await expect(page.getByRole("heading", { name: "1 student here" })).toBeVisible();
+  await expect(banner).toContainText(`You're in ${name(first)} until 12:30 PM`);
+
+  // Someone else sees it, joins, and both are counted.
+  const other = await (await browser.newContext()).newPage();
+  await other.clock.setFixedTime(new Date("2027-02-03T15:30:00Z"));
+  await other.goto("/?q=tyd");
+  await expect(card(other, first)).toContainText("1 here");
+  await expect(other.getByRole("region", { name: "Your check-in" })).toHaveCount(0);
+  await card(other, first).getByRole("link").click();
+  await other.getByRole("button", { name: "I'm in this room" }).click();
+  await expect(other.getByRole("heading", { name: "2 students here" })).toBeVisible();
+
+  // Moving leaves the first room.
+  await page.goto(`/rooms/${second}`);
+  await page.getByRole("button", { name: `Move here from ${name(first)}` }).click();
+  await expect(page.getByRole("heading", { name: "1 student here" })).toBeVisible();
+  await expect(banner).toContainText(name(second));
+  await page.goto("/?q=tyd");
+  await expect(card(page, first)).toContainText("1 here");
+  await expect(card(page, second)).toContainText("1 here");
+
+  await banner.getByRole("button", { name: "Leave" }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(card(page, second)).toContainText("0 here");
+  await other.getByRole("button", { name: "Leave this room" }).click();
+  await expect(other.getByRole("heading", { name: "No students checked in" })).toBeVisible();
+  await other.context().close();
+});
+
+test("check-in is only offered while a room is scheduled free", async ({ page }) => {
+  await page.goto("/rooms/TYD-0130");
+  await expect(page.getByText("You can check in while a room is scheduled free.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "I'm in this room" })).toHaveCount(0);
+  await page.goto("/?date=2027-02-08&time=14:00");
+  await expect(cards(page).first()).toBeVisible();
+  await expect(page.getByText(/\d+ here$/)).toHaveCount(0);
+});
+
+test("an unavailable count never shows as zero and rooms still load", async ({ page }) => {
+  await page.route("**/api/v1/presence", (route) => route.abort());
+  await page.goto("/");
+  await expect(cards(page).first()).toBeVisible();
+  await expect(page.getByText(/\d+ here$/)).toHaveCount(0);
 });
 
 for (const scheme of ["light", "dark"] as const) {

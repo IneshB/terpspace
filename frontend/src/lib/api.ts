@@ -14,10 +14,15 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, signal: AbortSignal): Promise<T> {
+export async function request<T>(
+  path: string,
+  signal: AbortSignal,
+  init?: RequestInit,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${BASE}/api/v1${path}`, {
+      ...init,
       signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
   } catch (cause) {

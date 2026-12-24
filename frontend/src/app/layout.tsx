@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo } from "next/font/google";
 import { Footer, Header } from "@/components/chrome";
+import { PresenceProvider } from "@/components/presence";
 import "./globals.css";
 
 const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });
@@ -23,10 +24,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Skip to rooms
         </a>
-        <Header />
-        <main id="main" className="mx-auto max-w-5xl px-4 py-4">
-          {children}
-        </main>
+        <PresenceProvider>
+          <Header />
+          <main id="main">{children}</main>
+        </PresenceProvider>
         <Footer />
       </body>
     </html>

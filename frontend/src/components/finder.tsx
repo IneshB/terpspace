@@ -1,12 +1,13 @@
 "use client";
 
-import { LocateFixed, RotateCw, Search, SlidersHorizontal, X } from "lucide-react";
+import { Search, SlidersHorizontal } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useApi } from "@/lib/api";
 import { isFree, type Position, selectRooms, type Sort } from "@/lib/rooms";
 import { campusParts, formatClock, formatDay, formatTime, isDate, isTime } from "@/lib/time";
 import type { AvailabilityList, BuildingList } from "@/lib/types";
+import { Band, Body } from "./chrome";
 import { RoomCard } from "./room-card";
 import { ErrorPanel, Notices } from "./ui";
 
@@ -116,204 +117,185 @@ export function Finder() {
   const meta = rooms.data?.meta;
   const freeCount = listed.filter(isFree).length;
   const laterCount = listed.length - freeCount;
-  const activeFilters = [building, minMinutes, sort !== "longest", includeLater].filter(
-    Boolean,
-  ).length;
+  const activeFilters = [building, minMinutes, includeLater].filter(Boolean).length;
   const filtered = Boolean(query || building || minMinutes);
   const nextDay = meta?.calendar.next_class_day;
-  const shownTime = chosen ?? (rooms.data ? campusParts(rooms.data.at) : null);
   const linkQuery = chosen ? `?date=${chosen.date}&time=${encodeURIComponent(chosen.time)}` : "";
+
+  const whenTab = (on: boolean) =>
+    `min-h-11 rounded-lg px-4 font-semibold ${on ? "bg-white text-[#12201b]" : "text-band-ink"}`;
 
   return (
     <>
-      <section
-        aria-label="Find a room"
-        className="rounded-xl border border-line bg-panel p-3 sm:p-4"
-      >
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted"
-          />
-          <input
-            type="search"
-            aria-label="Search by building or room"
-            placeholder="Building or room (ESJ 2208)"
-            className="field pl-10 placeholder:text-muted"
-            autoComplete="off"
-            maxLength={80}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              change({ q: e.target.value });
-            }}
-          />
-        </div>
-
-        <fieldset className="mt-2 grid grid-cols-[auto_1.05fr_1fr] items-end gap-1.5 sm:gap-2">
-          <legend className="sr-only">When</legend>
-          <button
-            type="button"
-            aria-pressed={!chosen}
-            onClick={() => change({ date: null, time: null })}
-            className={`button ${chosen ? "" : "border-plate bg-plate text-plate-ink"}`}
-          >
-            Now
-          </button>
-          <label className="min-w-0 text-sm font-medium">
-            Date
-            <input
-              type="date"
-              className="field mt-0.5 min-w-0 px-1.5 sm:px-3"
-              value={shownTime?.date ?? ""}
-              onChange={(e) => e.target.value && pickTime({ date: e.target.value })}
-            />
-          </label>
-          <label className="min-w-0 text-sm font-medium">
-            Time
-            <input
-              type="time"
-              className="field mt-0.5 min-w-0 px-1.5 sm:px-3"
-              value={shownTime?.time ?? ""}
-              onChange={(e) => e.target.value && pickTime({ time: e.target.value })}
-            />
-          </label>
-        </fieldset>
-
-        <button
-          type="button"
-          aria-expanded={showFilters}
-          aria-controls="more-filters"
-          className="mt-1 -mb-1 flex min-h-11 items-center gap-2 text-sm font-semibold sm:hidden"
-          onClick={() => setShowFilters((open) => !open)}
-        >
-          <SlidersHorizontal aria-hidden="true" className="size-4" />
-          {showFilters ? "Hide filters" : "Filters and sorting"}
-          {activeFilters > 0 && ` (${activeFilters} on)`}
-        </button>
-
-        <div id="more-filters" className={showFilters ? "" : "max-sm:hidden"}>
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <label className="min-w-0 text-sm font-medium">
-              Free for
-              <select
-                className="field mt-1"
-                aria-label="Free for"
-                value={minMinutes}
-                onChange={(e) => change({ min: e.target.value === "0" ? null : e.target.value })}
-              >
-                {DURATIONS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="min-w-0 text-sm font-medium">
-              Building
-              <select
-                className="field mt-1"
-                aria-label="Building"
-                value={building}
-                onChange={(e) => change({ building: e.target.value })}
-              >
-                <option value="">All buildings</option>
-                {buildings.data?.results.map((b) => (
-                  <option key={b.code} value={b.code}>
-                    {b.name} ({b.code})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="col-span-2 min-w-0 text-sm font-medium sm:col-span-1">
-              Sort by
-              <select
-                className="field mt-1"
-                aria-label="Sort by"
-                value={sort}
-                onChange={(e) => {
-                  if (e.target.value === "nearest" && !position) locate();
-                  else change({ sort: e.target.value === "longest" ? null : e.target.value });
-                }}
-              >
-                <option value="longest">Longest free time</option>
-                <option value="nearest">Nearest to me</option>
-                <option value="building">Building name</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium">
-              <input
-                type="checkbox"
-                className="size-5 accent-(--red)"
-                checked={includeLater}
-                onChange={(e) => change({ later: e.target.checked ? "1" : null })}
-              />
-              Show rooms free later that day
-            </label>
-            {position ? (
-              <button
-                type="button"
-                className="button text-sm"
-                onClick={() => {
-                  setPosition(null);
-                  change({ sort: null });
-                }}
-              >
-                <X aria-hidden="true" className="size-4" /> Stop using my location
-              </button>
-            ) : (
-              <button type="button" className="button text-sm" onClick={locate} disabled={locating}>
-                <LocateFixed aria-hidden="true" className="size-4" />
-                {locating ? "Finding you…" : "Use my location"}
-              </button>
-            )}
-          </div>
-          <p className="mt-1 text-xs text-muted">
-            Your location is used in this browser to work out distances. It is never sent to
-            TerpSpace.
-          </p>
-        </div>
-        {locationError && (
-          <p role="status" className="mt-2 text-sm text-red">
-            {locationError}
-          </p>
-        )}
-      </section>
-
-      <section aria-labelledby="results" className="mt-4 sm:mt-6">
-        <div className="flex items-start justify-between gap-3">
+      <Band>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2 lg:items-center lg:gap-10">
           <div>
-            <h1 id="results" className="text-xl font-bold text-balance sm:text-2xl">
+            <h1 id="results" className="text-3xl leading-tight font-bold text-balance sm:text-4xl">
               {chosen
                 ? `Study spaces for ${formatDay(chosen.date)} at ${formatClock(chosen.time)}`
                 : "Study spaces available now"}
             </h1>
-            <p aria-live="polite" className="font-medium">
+            <p aria-live="polite" className="mt-1 text-band-muted sm:text-lg">
               {rooms.data &&
                 `${freeCount} ${freeCount === 1 ? "room" : "rooms"} scheduled free${
                   laterCount ? `, ${laterCount} free later` : ""
                 }`}
               {!rooms.data && rooms.loading && "Checking the class schedule…"}
             </p>
-            <p className="mt-1 max-w-[65ch] text-sm text-muted">
-              Based on class schedules. Nobody has checked if rooms are empty or unlocked.
-            </p>
           </div>
-          <button type="button" className="button shrink-0" onClick={rooms.reload}>
-            <RotateCw
-              aria-hidden="true"
-              className={`size-4 ${rooms.loading ? "motion-safe:animate-spin" : ""}`}
-            />
-            <span className="max-sm:sr-only">Refresh</span>
-          </button>
-        </div>
 
-        <div className="mt-3 space-y-3">
+          <div role="search" aria-label="Find a room" className="space-y-2">
+            <div className="relative text-ink">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted"
+              />
+              <input
+                type="search"
+                aria-label="Search by building or room"
+                placeholder="Building or room"
+                className="field h-12 border-transparent pl-11 placeholder:text-muted"
+                autoComplete="off"
+                maxLength={80}
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  change({ q: e.target.value });
+                }}
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <div
+                role="group"
+                aria-label="When"
+                className="flex shrink-0 rounded-lg bg-white/15 max-sm:w-full max-sm:*:flex-1"
+              >
+                <button
+                  type="button"
+                  aria-pressed={!chosen}
+                  className={whenTab(!chosen)}
+                  onClick={() => change({ date: null, time: null })}
+                >
+                  Now
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={Boolean(chosen)}
+                  className={whenTab(Boolean(chosen))}
+                  onClick={() => !chosen && pickTime({})}
+                >
+                  Another time
+                </button>
+              </div>
+              {chosen && (
+                <div className="grid min-w-0 flex-1 grid-cols-[1.15fr_1fr] gap-2 text-ink">
+                  <input
+                    type="date"
+                    aria-label="Date"
+                    className="field min-w-0 border-transparent px-2"
+                    value={chosen.date}
+                    onChange={(e) => e.target.value && pickTime({ date: e.target.value })}
+                  />
+                  <input
+                    type="time"
+                    aria-label="Time"
+                    className="field min-w-0 border-transparent px-2"
+                    value={chosen.time}
+                    onChange={(e) => e.target.value && pickTime({ time: e.target.value })}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </Band>
+
+      <Body>
+        <section aria-labelledby="results" className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-expanded={showFilters}
+              aria-controls="filters"
+              className="button text-sm"
+              onClick={() => setShowFilters((open) => !open)}
+            >
+              <SlidersHorizontal aria-hidden="true" className="size-4" />
+              Filters{activeFilters > 0 && ` (${activeFilters})`}
+            </button>
+            <select
+              className="field w-auto min-w-0 text-sm font-semibold"
+              aria-label="Sort by"
+              value={locating ? "nearest" : sort}
+              onChange={(e) => {
+                if (e.target.value === "nearest") return locate();
+                setPosition(null);
+                change({ sort: e.target.value === "longest" ? null : e.target.value });
+              }}
+            >
+              <option value="longest">Longest free</option>
+              <option value="nearest">Nearest to me</option>
+              <option value="building">Building name</option>
+            </select>
+          </div>
+
+          <div id="filters" hidden={!showFilters} className="rounded-2xl bg-panel p-4 shadow-xs">
+            <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
+              <label className="min-w-0 text-sm font-medium">
+                Free for
+                <select
+                  className="field mt-1"
+                  aria-label="Free for"
+                  value={minMinutes}
+                  onChange={(e) => change({ min: e.target.value === "0" ? null : e.target.value })}
+                >
+                  {DURATIONS.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="min-w-0 text-sm font-medium">
+                Building
+                <select
+                  className="field mt-1"
+                  aria-label="Building"
+                  value={building}
+                  onChange={(e) => change({ building: e.target.value })}
+                >
+                  <option value="">All buildings</option>
+                  {buildings.data?.results.map((b) => (
+                    <option key={b.code} value={b.code}>
+                      {b.name} ({b.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-(--brand)"
+                  checked={includeLater}
+                  onChange={(e) => change({ later: e.target.checked ? "1" : null })}
+                />
+                Include rooms free later that day
+              </label>
+            </div>
+          </div>
+
+          {(locating || position) && (
+            <p role="status" className="text-sm text-muted">
+              {locating ? "Finding you. " : ""}Your location stays in this browser.
+            </p>
+          )}
+          {locationError && (
+            <p role="status" className="text-sm text-alert">
+              {locationError}
+            </p>
+          )}
           {badTime && (
-            <p role="alert" className="text-sm text-red">
+            <p role="alert" className="text-sm text-alert">
               The date or time in this link isn&apos;t valid, so this shows rooms for now.
             </p>
           )}
@@ -322,7 +304,7 @@ export function Finder() {
           {!rooms.data && rooms.loading && <Skeleton />}
 
           {rooms.data && listed.length === 0 && (
-            <div className="rounded-xl border border-line bg-panel p-6">
+            <div className="rounded-2xl bg-panel p-6 shadow-xs">
               <h2 className="text-lg font-semibold">
                 {meta && !meta.calendar.timetable_applies
                   ? "No room list for this date"
@@ -343,7 +325,7 @@ export function Finder() {
                 {nextDay && (
                   <button
                     type="button"
-                    className="button border-plate bg-plate text-plate-ink"
+                    className="button button-main"
                     onClick={() => change({ date: nextDay, time: "10:00" })}
                   >
                     See {formatDay(nextDay)} at 10:00 AM
@@ -369,7 +351,12 @@ export function Finder() {
             <>
               <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {listed.slice(0, shown).map((item) => (
-                  <RoomCard key={item.room.id} item={item} linkQuery={linkQuery} />
+                  <RoomCard
+                    key={item.room.id}
+                    item={item}
+                    linkQuery={linkQuery}
+                    showPeople={!chosen}
+                  />
                 ))}
               </ul>
               {listed.length > shown && (
@@ -384,14 +371,18 @@ export function Finder() {
             </>
           )}
           {meta && (
-            <p className="text-sm text-muted">
-              Schedule read {formatDay(campusParts(meta.data.data_as_of).date)} at{" "}
-              {formatTime(meta.data.data_as_of)}. {meta.eligible_rooms} rooms checked.{" "}
-              {meta.warnings.find((w) => w.code === "unassigned_classes")?.message}
+            <p className="max-w-[75ch] pt-2 text-sm text-muted">
+              From class schedules read {formatDay(campusParts(meta.data.data_as_of).date)} at{" "}
+              {formatTime(meta.data.data_as_of)}. Building hours are mostly general ones, so a room
+              may be locked. {!chosen && "Student counts are self-reported. "}
+              {meta.warnings.find((w) => w.code === "unassigned_classes")?.message}{" "}
+              <button type="button" className="font-semibold underline" onClick={rooms.reload}>
+                Refresh
+              </button>
             </p>
           )}
-        </div>
-      </section>
+        </section>
+      </Body>
     </>
   );
 }
@@ -400,10 +391,7 @@ export function Skeleton() {
   return (
     <div aria-hidden="true" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {Array.from({ length: 6 }, (_, i) => (
-        <div
-          key={i}
-          className="h-56 rounded-xl border border-line bg-panel motion-safe:animate-pulse"
-        />
+        <div key={i} className="h-36 rounded-2xl bg-panel motion-safe:animate-pulse" />
       ))}
     </div>
   );

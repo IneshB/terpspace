@@ -24,7 +24,10 @@ export function CampusClock() {
       <span className="sr-only">Campus time: </span>
       <time dateTime={at.toISOString()}>
         <strong className="font-semibold">{formatTime(at)}</strong>
-        <span className="text-muted"> {formatDay(campusParts(at).date)}</span>
+        <span className="text-band-muted max-[359px]:hidden">
+          {" "}
+          {formatDay(campusParts(at).date)}
+        </span>
       </time>
     </p>
   );

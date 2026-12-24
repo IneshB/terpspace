@@ -18,7 +18,8 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "uv run alembic upgrade head && uv run python -m app.cli seed-demo && uv run uvicorn app.main:app --port 8010 --no-access-log",
+        // Migrating down and up empties check-ins left by an interrupted run.
+        "uv run alembic upgrade head && uv run alembic downgrade 0001 && uv run alembic upgrade head && uv run python -m app.cli seed-demo && uv run uvicorn app.main:app --port 8010 --no-access-log",
       cwd: "../backend",
       url: `${API}/health`,
       stderr: "ignore",

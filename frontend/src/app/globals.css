@@ -2,34 +2,47 @@
 
 :root {
   color-scheme: light dark;
-  --paper: #f4f5f6;
+  --paper: #f2f6f4;
   --panel: #ffffff;
-  --ink: #17191c;
-  --muted: #565c64;
-  --line: #d9dce0;
-  --control: #858c95;
-  --red: #b3121d;
-  --gold: #ffd200;
-  --class: #2c3036;
-  --hatch: #c3c8ce;
-  --plate: #17191c;
-  --plate-ink: #ffffff;
+  --ink: #12201b;
+  --muted: #52625b;
+  --line: #dde6e1;
+  --control: #7b8a83;
+  --band: #0e4a3e;
+  --band-ink: #ffffff;
+  --band-muted: #b7d8cc;
+  --brand: #0e6b57;
+  --brand-ink: #ffffff;
+  --free: #2bb286;
+  --free-soft: #d6f3e6;
+  --free-ink: #0b4636;
+  --class: #e6ebe8;
+  --people: #ffe6d8;
+  --people-ink: #84310f;
+  --now: #e2512b;
+  --alert: #b3281e;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #121417;
-    --panel: #1b1e22;
-    --ink: #f1f2f4;
-    --muted: #a9b0b9;
-    --line: #33383f;
-    --control: #7b838d;
-    --red: #ff7a80;
-    --gold: #ffd200;
-    --class: #59616b;
-    --hatch: #454b54;
-    --plate: #000000;
-    --plate-ink: #ffffff;
+    --paper: #0d1513;
+    --panel: #15201c;
+    --ink: #e8f0ec;
+    --muted: #a0b1a9;
+    --line: #26342e;
+    --control: #6d7f77;
+    --band: #0c3129;
+    --band-muted: #a5cbbd;
+    --brand: #74d8b6;
+    --brand-ink: #08231c;
+    --free: #3cc597;
+    --free-soft: #163d30;
+    --free-ink: #b5f0d8;
+    --class: #26332e;
+    --people: #47281a;
+    --people-ink: #ffcdb3;
+    --now: #ff8058;
+    --alert: #ff9a8c;
   }
 }
 
@@ -40,11 +53,19 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-control: var(--control);
-  --color-red: var(--red);
-  --color-gold: var(--gold);
+  --color-band: var(--band);
+  --color-band-ink: var(--band-ink);
+  --color-band-muted: var(--band-muted);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-free: var(--free);
+  --color-free-soft: var(--free-soft);
+  --color-free-ink: var(--free-ink);
   --color-class: var(--class);
-  --color-plate: var(--plate);
-  --color-plate-ink: var(--plate-ink);
+  --color-people: var(--people);
+  --color-people-ink: var(--people-ink);
+  --color-now: var(--now);
+  --color-alert: var(--alert);
   --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -55,8 +76,11 @@
     font-variant-numeric: tabular-nums;
   }
   :focus-visible {
-    outline: 3px solid var(--red);
+    outline: 3px solid var(--brand);
     outline-offset: 2px;
+  }
+  .bg-band :focus-visible {
+    outline-color: var(--band-ink);
   }
   button:not(:disabled),
   select {
@@ -95,6 +119,8 @@
   font-weight: 600;
 }
 
-@utility hatched {
-  background-image: repeating-linear-gradient(-45deg, var(--hatch) 0 2px, transparent 2px 7px);
+@utility button-main {
+  border-color: transparent;
+  background: var(--brand);
+  color: var(--brand-ink);
 }

@@ -37,8 +37,8 @@ export function distanceTo(building: Building, from: Position | null): number | 
 
 export function formatDistance(meters: number): string {
   const miles = meters / 1609.344;
-  if (miles < 0.1) return "Under 0.1 mi";
-  return `About ${miles.toFixed(1)} mi`;
+  if (miles < 0.1) return "under 0.1 mi";
+  return `about ${miles.toFixed(1)} mi`;
 }
 
 export const isFree = (item: RoomAvailability) => item.status === "scheduled_free";

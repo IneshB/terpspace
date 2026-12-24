@@ -1,47 +1,57 @@
 import Link from "next/link";
 import { CampusClock } from "./clock";
+import { PresenceBar } from "./presence";
 
 function Mark() {
   return (
-    <svg viewBox="0 0 32 32" className="size-8" aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="#b3121d" />
-      <path d="M7 9h18v4H7z" fill="#fff" />
-      <path d="M7 15h7v9H7z" fill="#fff" opacity=".45" />
-      <path d="M16 15h9v9h-9z" fill="#ffd200" />
+    <svg viewBox="0 0 18 16" className="h-5" aria-hidden="true">
+      <path d="M0 0h18v4H0z" fill="#fff" />
+      <path d="M0 6h7v10H0z" fill="#fff" opacity=".4" />
+      <path d="M9 6h9v10H9z" fill="#5fe0b5" />
     </svg>
   );
 }
 
 export function Header() {
   return (
-    <header className="border-b border-line bg-panel">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-2.5">
-        <Link href="/" className="flex items-center gap-2.5 rounded text-xl font-bold">
+    <header className="bg-band text-band-ink">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 pt-2">
+        <Link href="/" className="flex min-h-11 items-center gap-2.5 rounded text-lg font-bold">
           <Mark />
           TerpSpace
         </Link>
         <CampusClock />
       </div>
+      <PresenceBar />
     </header>
   );
 }
 
+/** The coloured top of a page. It continues the header. */
+export function Band({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="bg-band text-band-ink">
+      <div className="mx-auto max-w-5xl px-4 pt-3 pb-5 sm:pt-6 sm:pb-8">{children}</div>
+    </div>
+  );
+}
+
+export function Body({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto max-w-5xl px-4 pt-4 sm:pt-6">{children}</div>;
+}
+
 export function Footer() {
   return (
-    <footer className="mx-auto mt-12 max-w-5xl border-t border-line px-4 py-6 text-sm text-muted">
-      <div className="max-w-[70ch] space-y-3">
+    <footer className="mx-auto mt-12 max-w-5xl px-4 pb-8 text-sm text-muted">
+      <div className="max-w-[75ch] space-y-2 border-t border-line pt-5">
         <p>
-          <strong className="text-ink">Scheduled free means no class is listed.</strong> Schedules
-          leave out exams, club meetings, reserved events, maintenance and closures. If a room is
-          locked or in use, please find another one.
-        </p>
-        <p>
-          We haven&apos;t found a clear university rule on studying in empty classrooms, so treat
-          that as unverified and leave if staff or a class need the room.
+          Scheduled free means no class is listed. Exams, club meetings and closures aren&apos;t
+          included, and no clear university rule on studying in empty classrooms was found. If a
+          room is locked or needed, please find another.
         </p>
         <p>
           TerpSpace is an independent student project. It isn&apos;t affiliated with or endorsed by
-          the University of Maryland. Schedule data comes from{" "}
+          the University of Maryland. Schedules come from{" "}
           <a className="underline" href="https://beta.umd.io/">
             umd.io
           </a>{" "}

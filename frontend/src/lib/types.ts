@@ -103,6 +103,13 @@ export interface RoomDetail {
   }[];
 }
 
+/** Self-reported check-ins. A room missing from counts has none. */
+export interface Presence {
+  queried_at: string;
+  counts: Record<string, number>;
+  mine: { room_id: string; room_name: string; expires_at: string } | null;
+}
+
 export interface Segment {
   start: string;
   end: string;
