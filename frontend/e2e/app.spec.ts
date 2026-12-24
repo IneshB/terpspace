@@ -7,6 +7,14 @@ const cards = (page: Page) =>
     .getByRole("listitem")
     .filter({ has: page.getByRole("heading") });
 
+const TYDINGS = { latitude: 38.9848516, longitude: -76.9440008, accuracy: 30 };
+
+/** Put a browser somewhere, with location allowed. */
+async function standAt(page: Page, place: typeof TYDINGS) {
+  await page.context().grantPermissions(["geolocation"]);
+  await page.context().setGeolocation(place);
+}
+
 async function openFilters(page: Page) {
   await page.getByRole("button", { name: /^Filters/ }).click();
 }
@@ -210,6 +218,7 @@ test("a student can be in one room at a time, and others see the count", async (
   const banner = page.getByRole("region", { name: "Your check-in" });
   const card = (p: Page, id: string) =>
     cards(p).filter({ has: p.getByRole("heading", { name: name(id) }) });
+  await standAt(page, TYDINGS);
   await page.goto(`/rooms/${first}`);
   await expect(page.getByRole("heading", { name: "No students checked in" })).toBeVisible();
   await page.getByRole("button", { name: "I'm in this room" }).click();
@@ -219,6 +228,7 @@ test("a student can be in one room at a time, and others see the count", async (
   // Someone else sees it, joins, and both are counted.
   const other = await (await browser.newContext()).newPage();
   await other.clock.setFixedTime(new Date("2027-02-03T15:30:00Z"));
+  await standAt(other, TYDINGS);
   await other.goto("/?q=tyd");
   await expect(card(other, first)).toContainText("1 here");
   await expect(other.getByRole("region", { name: "Your check-in" })).toHaveCount(0);
@@ -360,4 +370,45 @@ test("pages send security headers and break none of their own rules", async ({ p
       }),
   );
   expect(loaded).toBe("script-src-elem");
+});
+
+test("check-in needs a location near the building, which never leaves the browser", async ({
+  page,
+}, info) => {
+  const room = info.project.name === "phone" ? "TYD-1118" : "TYD-1132";
+  const sent: string[] = [];
+  page.on("request", (r) =>
+    sent.push(`${r.method()} ${r.url()} ${JSON.stringify(r.headers())} ${r.postData() ?? ""}`),
+  );
+  const checkIns = () => sent.filter((r) => /^(PUT|DELETE) /.test(r)).length;
+  const button = page.getByRole("button", { name: "I'm in this room" });
+
+  await page.goto(`/rooms/${room}`);
+  await expect(page.getByText("Your location isn't sent or saved.")).toBeVisible();
+  await page.context().clearPermissions();
+  await button.click();
+  await expect(page.getByText(/Check-in needs your location/)).toBeVisible();
+
+  // Denver, then the right spot with a reading that could be anywhere in town.
+  await standAt(page, { latitude: 39.7392, longitude: -104.9903, accuracy: 10 });
+  await button.click();
+  await expect(page.getByText(/too far from this building/)).toBeVisible();
+  await page.context().setGeolocation({ ...TYDINGS, accuracy: 3000 });
+  await button.click();
+  await expect(page.getByRole("button", { name: "Checking you're nearby…" })).toBeDisabled();
+  expect(checkIns()).toBe(0);
+  await page.context().setGeolocation(TYDINGS);
+  const leave = page.getByRole("button", { name: "Leave this room" });
+  await expect(leave).toBeVisible();
+  expect(checkIns()).toBe(1);
+
+  // Leaving works without a location.
+  await page.context().clearPermissions();
+  await leave.click();
+  await expect(button).toBeVisible();
+
+  const kept = await page.evaluate(() =>
+    JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href]),
+  );
+  expect(`${sent.join()} ${kept}`).not.toMatch(/38\.98|76\.94|39\.73|104\.99|accuracy|latitude/);
 });

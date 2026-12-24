@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { ApiError, request } from "@/lib/api";
+import { checkNearby, type Nearby } from "@/lib/nearby";
 import { formatTime } from "@/lib/time";
 import type { Presence, RoomAvailability } from "@/lib/types";
 import { ensureVisitorId, visitorId } from "@/lib/visitor";
@@ -157,12 +158,43 @@ export function HeadCount({ roomId }: { roomId: string }) {
   );
 }
 
+const NOT_NEARBY: Record<Exclude<Nearby, "near">, string> = {
+  far: "You seem to be too far from this building to check in.",
+  vague:
+    "Your location isn't exact enough. Turn on precise location for your browser, or move closer to a window, and try again.",
+  denied: "Check-in needs your location. Allow it for this site in your browser settings.",
+  unavailable: "Your location couldn't be found. Try again in a moment.",
+};
+
 export function CheckInPanel({ now }: { now: RoomAvailability }) {
   const { presence, busy, error, enter, leave } = usePresence();
   const free = now.status === "scheduled_free";
   const count = presence?.counts[now.room.id] ?? 0;
   const mine = presence?.mine;
   const here = mine?.room_id === now.room.id;
+
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const page = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    page.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  async function checkIn() {
+    const signal = page.current?.signal;
+    if (!signal || locating) return;
+    setLocating(true);
+    setLocationError(null);
+    const result = await checkNearby(now.room.building, signal);
+    // The student opened another page meanwhile, so don't check them in to this room.
+    if (signal.aborted) return;
+    setLocating(false);
+    if (result === "near") enter(now.room.id);
+    else setLocationError(NOT_NEARBY[result]);
+  }
+  const problem = locationError ?? error;
 
   return (
     <section
@@ -179,12 +211,12 @@ export function CheckInPanel({ now }: { now: RoomAvailability }) {
         </h2>
         <p className="mt-0.5 max-w-[60ch] text-sm text-muted">
           {free
-            ? "Students add themselves, so there may be more people inside. No name or account needed."
+            ? "Students add themselves, so there may be more people inside. To check in, your phone confirms you're near the building. Your location isn't sent or saved."
             : "You can check in while a room is scheduled free."}
         </p>
-        {error && (
+        {problem && (
           <p role="alert" className="mt-1 text-sm font-medium text-alert">
-            {error}
+            {problem}
           </p>
         )}
       </div>
@@ -202,10 +234,14 @@ export function CheckInPanel({ now }: { now: RoomAvailability }) {
           <button
             type="button"
             className="button button-main mt-3 w-full shrink-0 sm:mt-0 sm:w-auto"
-            disabled={busy}
-            onClick={() => enter(now.room.id)}
+            disabled={busy || locating}
+            onClick={() => void checkIn()}
           >
-            {mine ? `Move here from ${mine.room_name}` : "I'm in this room"}
+            {locating
+              ? "Checking you're nearby…"
+              : mine
+                ? `Move here from ${mine.room_name}`
+                : "I'm in this room"}
           </button>
         )
       )}

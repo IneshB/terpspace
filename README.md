@@ -46,9 +46,13 @@ Open a room that is scheduled free and choose **I'm in this room**. No account i
   first.
 - **It never affects availability.** Counts come from their own endpoint and table. "Scheduled
   free" still comes only from the class schedule.
+- **You have to be nearby.** The browser compares your location with the building's map point and
+  allows 150 metres, plus up to 100 for an unsure reading. Readings vaguer than 200 metres don't
+  count. The location is never sent or saved. Leaving doesn't need it.
 - **Counts are self-reported.** Zero doesn't mean a room is empty. Someone using two browsers, or
-  clearing site data, can be counted twice. There is no rate limit or check that a person is
-  really there.
+  clearing site data, can be counted twice. The location check runs on the student's own device, so
+  it stops casual fakes, but not someone who fakes a location or calls the API directly. The server
+  limits new check-ins per network to 30 per room and 300 in total each hour.
 
 ## Use it like an app
 
@@ -187,6 +191,8 @@ empty in practice.
 - Seats and room features are shown as unknown.
 - Weather closures aren't detected.
 - Installing, full-screen opening and the tip haven't been tried on a real phone.
+- The check-in location check uses simulated locations in tests. Accuracy inside real buildings
+  hasn't been measured.
 - Phone layouts are tested in emulated Chromium, not on real devices or Safari.
 
 ## Privacy and responsible use
@@ -194,7 +200,8 @@ empty in practice.
 - No accounts, tracking or analytics. Location is optional and never leaves the browser.
 - A check-in stores a hash of a random ID kept in the browser, the room and two times. The ID is
   made on the first check-in. Nothing links it to a name. Ended check-ins are deleted the next time
-  anyone checks in, or by the daily refresh. Room counts are public, so a count of 1 shows that someone may be alone.
+  anyone checks in, or by the daily refresh. Room counts are public, so a count of 1 shows that
+  someone may be alone.
 - To stop one person inventing a crowd, new check-ins are counted per network for up to an hour,
   under a keyed hash that can't be turned back into an address without the database password. The
   app never stores addresses itself. The hosting company handles them to deliver pages.
