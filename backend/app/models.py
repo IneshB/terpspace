@@ -229,9 +229,21 @@ class PushSubscription(Base):
     p256dh: Mapped[str] = mapped_column(String(120))
     auth: Mapped[str] = mapped_column(String(40))
     rooms: Mapped[list[str]] = mapped_column(JSONB)
+    min_minutes: Mapped[int] = mapped_column(SmallInteger, server_default="45")
     # Free times starting up to here have been announced or skipped.
     sent_through: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class UsageCount(Base):
+    """How often something happened on one day. Never who, and never what someone typed."""
+
+    __tablename__ = "usage_counts"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    measure: Mapped[str] = mapped_column(String(24), primary_key=True)
+    label: Mapped[str] = mapped_column(String(40), primary_key=True)
+    count: Mapped[int]
 
 
 class CheckIn(Base):

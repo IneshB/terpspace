@@ -351,6 +351,6 @@ def test_the_restricted_login_can_run_the_api_and_nothing_more(demo_engine):
             (t, r)
             for t in ("check_ins", "check_in_limits", "push_subscriptions")
             for r in ("INSERT", "UPDATE", "DELETE")
-        }
+        } | {("usage_counts", "INSERT"), ("usage_counts", "UPDATE")}
         assert not connection.scalar(text("SELECT has_schema_privilege('public', 'CREATE')"))
         transaction.rollback()
