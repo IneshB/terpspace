@@ -66,21 +66,21 @@ def sent(monkeypatch) -> list[tuple[str, dict, dict]]:
     return calls
 
 
-def subscribe(api, rooms, endpoint: str = ENDPOINT, keys=KEYS):
-    return api.put(
-        "/api/v1/push-subscription", json={"endpoint": endpoint, "keys": keys, "rooms": rooms}
-    )
+def subscribe(api, rooms, endpoint: str = ENDPOINT, keys=KEYS, **more):
+    body = {"endpoint": endpoint, "keys": keys, "rooms": rooms, **more}
+    return api.put("/api/v1/push-subscription", json=body)
 
 
 def run(api, secret: str = SECRET):
     return api.post("/api/v1/push-run", headers={"Authorization": f"Bearer {secret}"})
 
 
-def opening(api, engine, now: str = f"{WED}T10:20") -> dict[str, tuple]:
+def opening(api, engine, now: str = f"{WED}T10:20", least: int = 45) -> dict[str, tuple]:
     at = datetime.fromisoformat(now).replace(tzinfo=CAMPUS_TZ)
     with Session(engine) as session:
         day = service.load_day(session, service.load_dataset(session, "202701"), at.date())
-    return push.openings(day, at, at + push.LOOK_AHEAD)
+    found = push.openings(day, at, at + push.LOOK_AHEAD)
+    return {k: v for k, v in found.items() if v[1].end - v[1].start >= timedelta(minutes=least)}
 
 
 def test_a_favourite_room_is_announced_once(demo_engine, sent):
@@ -127,7 +127,7 @@ def test_no_opening_is_missed_when_runs_start_late(demo_engine, sent):
         for before, free in zip(room.segments, room.segments[1:], strict=False)
         if before.occupied_by
         and free.status == "scheduled_free"
-        and (free.end - free.start) >= timedelta(minutes=push.MIN_FREE_MINUTES)
+        and (free.end - free.start) >= timedelta(minutes=45)
     }
     assert expected
     subscribe(client(demo_engine, f"{WED}T07:00"), [slug])
@@ -149,6 +149,25 @@ def test_several_rooms_make_one_message(demo_engine, sent):
     assert sent[0][1]["title"] == "6 favorite rooms are free soon"
     assert "and 2 more" in sent[0][1]["body"]
     assert sent[0][1]["url"] == "/favorites"
+
+
+def test_each_person_chooses_the_shortest_free_time(demo_engine, sent):
+    api = client(demo_engine)
+    lengths = {
+        slug: (free.end - free.start) // timedelta(minutes=1)
+        for slug, (_, free) in opening(api, demo_engine, least=15).items()
+    }
+    slug = min(lengths, key=lengths.get)
+    assert subscribe(api, [slug], min_minutes=lengths[slug] + 1).status_code == 204
+    assert run(api).json()["sent"] == 0
+    subscribe(api, [slug], "https://web.push.apple.com/two", min_minutes=15)
+    assert run(api).json()["sent"] == 1
+    # A page opened before this choice existed sends none, and gets the usual 45.
+    subscribe(api, [slug])
+    with Session(demo_engine) as session:
+        assert session.get(PushSubscription, push._key(ENDPOINT)).min_minutes == 45
+    for bad in (0, 14, 481, "long"):
+        assert subscribe(api, [slug], min_minutes=bad).status_code == 422
 
 
 def test_stopping_deletes_everything_kept(demo_engine, sent):

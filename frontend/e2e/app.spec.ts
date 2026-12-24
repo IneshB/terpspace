@@ -495,7 +495,10 @@ test("favorites are kept in the browser and shown together", async ({ page }) =>
 });
 
 test("notifications are asked for once, kept current and easy to stop", async ({ page }) => {
-  const calls: { method: string; body: { rooms?: string[]; endpoint: string } }[] = [];
+  const calls: {
+    method: string;
+    body: { rooms?: string[]; min_minutes?: number; endpoint: string };
+  }[] = [];
   await page.route("**/api/v1/push-subscription", async (route) => {
     if (route.request().method() !== "OPTIONS") {
       calls.push({ method: route.request().method(), body: route.request().postDataJSON() });
@@ -535,10 +538,13 @@ test("notifications are asked for once, kept current and easy to stop", async ({
   });
   await page.goto("/favorites");
   expect(await page.evaluate(() => Notification.permission)).toBe("default");
+  await page.getByLabel("Only if free for at least").selectOption("1 hr");
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByRole("heading", { name: "Notifications are on" })).toBeVisible();
   expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({ method: "PUT", body: { rooms: ["TYD-1102"] } });
+  expect(calls[0]).toMatchObject({ method: "PUT", body: { rooms: ["TYD-1102"], min_minutes: 60 } });
+  await page.getByLabel("Only if free for at least").selectOption("30 min");
+  await expect.poll(() => calls.at(-1)?.body.min_minutes).toBe(30);
 
   await page.goto("/rooms/TYD-0130");
   await page.getByRole("button", { name: "Favorite TYD 0130" }).click();
@@ -592,4 +598,37 @@ test("the service worker shows alerts, opens only this site and saves nothing", 
   }
   expect(opened).toEqual(["https://site.test/rooms/X", "https://site.test", "https://site.test"]);
   expect(source).not.toMatch(/addEventListener\("fetch"|caches/);
+});
+
+test("searches are counted once, without what was typed", async ({ page }) => {
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/usage") && r.method() === "POST") sent.push(r.postData() ?? "");
+  });
+  await page.goto("/?q=tydings&building=TYD");
+  await expect(cards(page).first()).toBeVisible();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(JSON.parse(sent[0])).toEqual({
+    search: { later: false, results: expect.any(Number) },
+    building: "TYD",
+  });
+  // Asking for the same thing again is a refresh.
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.waitForTimeout(2500);
+  expect(sent).toHaveLength(1);
+});
+
+test("a site that can't count still works, and an opt-out is respected", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/v1/usage", (route) => (asked++, route.abort()));
+  await page.goto("/");
+  await expect.poll(() => asked).toBe(1);
+  await expect(cards(page).first()).toBeVisible();
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "globalPrivacyControl", { value: true }),
+  );
+  await page.reload();
+  await expect(cards(page).first()).toBeVisible();
+  await page.waitForTimeout(2500);
+  expect(asked).toBe(1);
 });

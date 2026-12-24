@@ -61,7 +61,7 @@ export function Footer() {
           <a className="underline" href="https://registrar.umd.edu/">
             Office of the Registrar
           </a>
-          .
+          . Searches are counted in daily totals, never by person.
         </p>
       </div>
     </footer>

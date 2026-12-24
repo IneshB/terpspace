@@ -37,7 +37,6 @@ MIN_SECRET_LENGTH = 24
 LOOK_AHEAD = timedelta(minutes=45)
 # A free time that began longer ago than this isn't news.
 GRACE = timedelta(minutes=10)
-MIN_FREE_MINUTES = 45
 KEEP = timedelta(days=120)
 PER_NETWORK = 60
 WORKERS = 20
@@ -112,6 +111,7 @@ def subscribe(
     p256dh: str,
     auth: str,
     rooms: list[str],
+    min_minutes: int,
     now: datetime,
     limiter: Limiter,
 ) -> None:
@@ -124,6 +124,7 @@ def subscribe(
         "p256dh": p256dh,
         "auth": auth,
         "rooms": sorted({r.upper() for r in rooms}),
+        "min_minutes": min_minutes,
         "expires_at": now + KEEP,
     }
     session.execute(
@@ -140,7 +141,7 @@ def unsubscribe(session: Session, endpoint: str) -> None:
 
 
 def openings(day: Day, after: datetime, until: datetime) -> dict[str, tuple[str, Segment]]:
-    """Rooms whose class or booking ends in (after, until], leaving them free for a while."""
+    """Rooms whose class or booking ends in (after, until], leaving them free."""
     found = {}
     for item in day.rooms:
         for before, free in zip(item.segments, item.segments[1:], strict=False):
@@ -148,7 +149,6 @@ def openings(day: Day, after: datetime, until: datetime) -> dict[str, tuple[str,
                 before.status is Status.SCHEDULED_OCCUPIED
                 and free.status is Status.SCHEDULED_FREE
                 and after < free.start <= until
-                and minutes_between(free.start, free.end) >= MIN_FREE_MINUTES
             ):
                 found[item.room.slug] = (f"{item.room.building_code} {item.room.number}", free)
     return found
@@ -212,7 +212,9 @@ def run(session: Session, day: Day, now: datetime, secret: str, public_url: str)
         rooms = [
             (slug, *upcoming[slug])
             for slug in target.rooms
-            if slug in upcoming and upcoming[slug][1].start > target.sent_through
+            if slug in upcoming
+            and (free := upcoming[slug][1]).start > target.sent_through
+            and minutes_between(free.start, free.end) >= target.min_minutes
         ]
         if rooms:
             due.append((target, message(rooms)))

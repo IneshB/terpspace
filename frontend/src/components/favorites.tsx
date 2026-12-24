@@ -7,6 +7,7 @@ import { useApi } from "@/lib/api";
 import { MAX_FAVORITES, toggleFavorite, useFavorites } from "@/lib/favorites";
 import { sync } from "@/lib/push";
 import type { AvailabilityList } from "@/lib/types";
+import { count } from "@/lib/usage";
 import { Band, Body } from "./chrome";
 import { NotificationPanel } from "./notifications";
 import { RoomCard } from "./room-card";
@@ -27,7 +28,11 @@ export function FavoriteButton({ roomId, label }: { roomId: string; label?: bool
             ? "inline-flex min-h-11 items-center gap-2 rounded-lg bg-white/15 px-3 text-sm font-semibold"
             : "relative z-1 -mt-1.5 -mr-2.5 grid size-11 shrink-0 place-items-center rounded-lg"
         }
-        onClick={() => setFull(!toggleFavorite(roomId))}
+        onClick={() => {
+          const done = toggleFavorite(roomId);
+          setFull(!done);
+          if (done && !saved) count({ favorite: roomId });
+        }}
       >
         <Star
           aria-hidden="true"

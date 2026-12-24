@@ -116,6 +116,17 @@ Map pictures come from OpenStreetMap's own tile servers under their
 [usage policy](https://operations.osmfoundation.org/policies/tiles/): with attribution, normal
 browser caching and no bulk loading. Building positions come from umd.io.
 
+## Final exams and room features
+
+Checked on December 24, 2026. Neither is imported.
+
+- **Final exams:** Testudo's [exam page](https://app.testudo.umd.edu/soc/exam/202701) says the Spring
+  2027 schedule isn't available until mid-semester. The Fall 2026 pages list a day, time and room per
+  section, so an import should be possible once Spring is published. Until then finals week has no
+  answer.
+- **Room features:** the Provost and Registrar publish seats and classroom technology only through
+  25Live, so this waits for the same permission as bookings. No source for outlets was found.
+
 ## Not covered
 
 Final exams, maintenance and temporary closures aren't in any of these sources.

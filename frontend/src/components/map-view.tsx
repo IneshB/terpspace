@@ -7,6 +7,7 @@ import { useApi } from "@/lib/api";
 import { groupByBuilding } from "@/lib/rooms";
 import { formatClock, formatDay, formatTime } from "@/lib/time";
 import type { AvailabilityList, BuildingList } from "@/lib/types";
+import { count, useCountSearch } from "@/lib/usage";
 import { Band, Body } from "./chrome";
 import { ErrorPanel, Notices, RoomName } from "./ui";
 import { updateParams, useWhen, WhenControl } from "./when";
@@ -33,6 +34,7 @@ export function MapView() {
   );
   const choose = useCallback((code: string) => {
     setSelected(code);
+    count({ building: code });
     setFirst(code);
     list.current?.scrollTo({ top: 0 });
   }, []);
@@ -42,6 +44,7 @@ export function MapView() {
   const nextDay = meta?.calendar.next_class_day;
   const total = buildings.reduce((sum, b) => sum + b.free.length, 0);
   const error = rooms.error ?? all.error;
+  useCountSearch(buildings.length ? when.path : null, Boolean(chosen), total);
 
   return (
     <>
@@ -107,7 +110,10 @@ export function MapView() {
                         type="button"
                         aria-expanded={open}
                         className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl px-4 py-2 text-left"
-                        onClick={() => setSelected(open ? null : building.code)}
+                        onClick={() => {
+                          setSelected(open ? null : building.code);
+                          if (!open) count({ building: building.code });
+                        }}
                       >
                         <span>
                           <span className="signage mr-2 text-lg">{building.code}</span>

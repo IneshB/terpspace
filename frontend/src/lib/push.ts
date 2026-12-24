@@ -2,6 +2,32 @@ import { request } from "./api";
 import type { PushInfo } from "./types";
 
 const SYNCED = "terpspace.push-synced";
+const LENGTH = "terpspace.push-minutes";
+export const LENGTHS = [30, 45, 60, 90, 120];
+let length: number | null = null;
+
+/** The shortest free time this person wants to hear about, in minutes. */
+export function alertLength(): number {
+  if (length === null) {
+    try {
+      const stored = Number(localStorage.getItem(LENGTH));
+      length = LENGTHS.includes(stored) ? stored : 45;
+    } catch {
+      length = 45;
+    }
+  }
+  return length;
+}
+
+export function setAlertLength(minutes: number) {
+  length = minutes;
+  try {
+    localStorage.setItem(LENGTH, String(minutes));
+  } catch {
+    // Storage is blocked, so the choice lasts until the page closes.
+  }
+}
+
 const signal = () => AbortSignal.timeout(12_000);
 const json = { "Content-Type": "application/json" };
 
@@ -19,12 +45,12 @@ async function save(subscription: PushSubscription, rooms: string[]) {
   await request("/push-subscription", signal(), {
     method: "PUT",
     headers: json,
-    body: JSON.stringify({ endpoint, keys, rooms }),
+    body: JSON.stringify({ endpoint, keys, rooms, min_minutes: alertLength() }),
   });
   remember(rooms);
 }
 
-const stamp = (rooms: string[]) => `${new Date().toDateString()} ${rooms.join()}`;
+const stamp = (rooms: string[]) => `${new Date().toDateString()} ${alertLength()} ${rooms.join()}`;
 function remember(rooms: string[]) {
   try {
     localStorage.setItem(SYNCED, stamp(rooms));

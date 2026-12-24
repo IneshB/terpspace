@@ -7,6 +7,7 @@ import { useApi } from "@/lib/api";
 import { isFree, type Position, selectRooms, type Sort } from "@/lib/rooms";
 import { campusParts, formatClock, formatDay, formatTime } from "@/lib/time";
 import type { AvailabilityList, BuildingList } from "@/lib/types";
+import { useCountSearch } from "@/lib/usage";
 import { Band, Body } from "./chrome";
 import { InstallTip } from "./install-tip";
 import { RoomCard } from "./room-card";
@@ -99,6 +100,12 @@ export function Finder() {
   const activeFilters = [building, minMinutes, includeLater].filter(Boolean).length;
   const filtered = Boolean(query || building || minMinutes);
   const nextDay = meta?.calendar.next_class_day;
+  useCountSearch(
+    meta ? [when.path, query, building, minMinutes].join("|") : null,
+    Boolean(chosen),
+    freeCount,
+    building,
+  );
 
   return (
     <>

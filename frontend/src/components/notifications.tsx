@@ -4,7 +4,17 @@ import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useApi } from "@/lib/api";
 import { isInstalled, phoneKind } from "@/lib/device";
-import { currentSubscription, pushSupported, turnOff, turnOn } from "@/lib/push";
+import {
+  alertLength,
+  currentSubscription,
+  LENGTHS,
+  pushSupported,
+  setAlertLength,
+  sync,
+  turnOff,
+  turnOn,
+} from "@/lib/push";
+import { formatDuration } from "@/lib/time";
 import type { PushInfo } from "@/lib/types";
 
 type State = "checking" | "needs-app" | "unsupported" | "off" | "on" | "denied";
@@ -21,7 +31,7 @@ const TEXT: Record<Exclude<State, "checking">, string> = {
   "needs-app":
     "Add TerpSpace to your home screen, open it from there, then turn on notifications here. In your browser, tap Share, then Add to Home Screen.",
   unsupported: "This browser can't show notifications.",
-  off: "Get a notification shortly before a class ends in a favorite room and leaves it scheduled free for 45 minutes or more.",
+  off: "Get a notification shortly before a class ends in a favorite room and leaves it scheduled free.",
   on: "You'll hear shortly before a favorite room is scheduled free. Alerts use the class schedule, so check the door.",
   denied: "Notifications are blocked. Allow them for TerpSpace in your device or browser settings.",
 };
@@ -31,12 +41,17 @@ export function NotificationPanel({ rooms }: { rooms: string[] }) {
   const [state, setState] = useState<State>("checking");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [length, setLength] = useState(45);
 
   useEffect(() => {
     let here = true;
     look()
       .catch((): State => "unsupported")
-      .then((result) => here && setState(result));
+      .then((result) => {
+        if (!here) return;
+        setLength(alertLength());
+        setState(result);
+      });
     return () => {
       here = false;
     };
@@ -70,6 +85,28 @@ export function NotificationPanel({ rooms }: { rooms: string[] }) {
           {(state === "on" || state === "off") &&
             " TerpSpace keeps your list of favorites and this browser's notification address until you turn them off."}
         </p>
+        {(state === "on" || state === "off") && (
+          <label className="mt-2 flex flex-wrap items-center gap-2 text-sm font-medium">
+            Only if free for at least
+            <select
+              className="field w-auto"
+              value={length}
+              disabled={busy}
+              onChange={(e) => {
+                const minutes = Number(e.target.value);
+                setLength(minutes);
+                setAlertLength(minutes);
+                if (state === "on") void change(async () => (await sync(rooms), "on"));
+              }}
+            >
+              {LENGTHS.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {formatDuration(minutes)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {failed && (
           <p role="alert" className="mt-1 text-sm font-medium text-alert">
             That didn&apos;t work. Try again.

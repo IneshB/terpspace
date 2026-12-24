@@ -113,6 +113,17 @@ on again. To stop all alerts, delete the variable and redeploy.
 Each run wakes the database for about 5 minutes, or roughly 20 of the 100 free compute hours a month
 at the smallest size.
 
+## Usage totals
+
+The site counts searches in daily totals. To read them, in a phone browser too:
+
+1. In Vercel, open **Storage**, the database, then **Open in Neon**.
+2. Open **SQL Editor**, paste `SELECT * FROM usage_report;` and run it.
+
+It lists each total for the last 7 days and for all time. For one row per day, use
+`SELECT * FROM usage_counts ORDER BY day DESC, measure, label;`. Opening the room list counts as a
+search, and your own visits are included.
+
 ## Room bookings
 
 The import from 25Live is off. No published rule was found that allows or forbids automated reading,
@@ -136,7 +147,7 @@ number high: campus Wi-Fi can put many students behind one address, and each ope
 2 requests a minute. The free plan allows one such rule.
 
 **A database login with fewer rights.** The Neon integration gives the API the owner's login. To use
-one that can only read the schedule and change check-ins and notification sign-ups:
+one that can only read the schedule, change check-ins and notification sign-ups, and add to the usage totals:
 
 1. In the Neon console, open **SQL Editor**, paste `scripts/api-role.sql` with your own long random
    password of letters and digits, and run it. Don't save the password in the repository.

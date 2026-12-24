@@ -209,7 +209,23 @@ class PushSubscriptionRequest(BaseModel):
     endpoint: str = Field(max_length=1000)
     keys: PushKeys
     rooms: list[Annotated[str, Field(max_length=40)]] = Field(max_length=30)
+    min_minutes: int = Field(45, ge=15, le=480, description="Shortest free time worth an alert.")
 
 
 class PushEndpoint(BaseModel):
     endpoint: str = Field(max_length=1000)
+
+
+class SearchCount(BaseModel):
+    later: bool = Field(description="For a chosen time, not now.")
+    results: int = Field(ge=0, le=10_000)
+
+
+class UsageEvent(BaseModel):
+    """Something to add to the daily totals. It can't hold typed text or an ID."""
+
+    model_config = {"extra": "forbid"}
+
+    search: SearchCount | None = None
+    building: str | None = Field(None, max_length=10)
+    favorite: str | None = Field(None, max_length=40)

@@ -39,8 +39,8 @@ counts are samples added for the pictures.
 - A page per room with its day timeline, weekly classes and access hours
 - A campus map with free-room counts, linked to a building list
 - Favorite rooms, saved in your browser
-- Optional notifications shortly before a favorite room is scheduled free (needs one setting, see
-  [Notifications](#notifications))
+- Optional notifications shortly before a favorite room is scheduled free, with a
+  minimum length you choose
 - Check-ins: say which room you're in, and see how many students are in each free room
 - Can be added to a phone's home screen and opened like an app
 - Distance sorting that keeps your location in the browser
@@ -68,12 +68,12 @@ Open a room that is scheduled free and choose **I'm in this room**. No account i
 ## Notifications
 
 Star some rooms, open **Favorites** and choose **Turn on**. On an iPhone this only works after adding
-TerpSpace to the home screen and opening it from there. The option appears once the site owner has set
-`CRON_SECRET`, as described in the [deployment guide](docs/deployment.md#notifications).
+TerpSpace to the home screen and opening it from there. It is on for the live site. On your
+own copy, set `CRON_SECRET` as described in the [deployment guide](docs/deployment.md#notifications).
 
 - **When:** a job runs every 30 minutes from 7 AM to 10 PM. It announces favorite rooms whose class
-  ends within about 45 minutes, if they are then scheduled free for 45 minutes or more. Several rooms
-  share one notification.
+  ends within about 45 minutes, if they are then scheduled free long enough. You choose how long,
+  from 30 minutes to 2 hours, and it starts at 45 minutes. Several rooms share one notification.
 - **What it's based on:** the class schedule, and each alert says so. Check-ins never cause one.
 - **Turning it off:** the same page. The browser's address and room list are deleted right away, or
   after 120 days without a visit.
@@ -226,7 +226,8 @@ empty in practice.
 - Exams, maintenance and closures aren't in the data. Club and department bookings aren't either
   while that import is off, so a room shown as free can be booked. In one February week, 25Live had
   about 870 bookings in listed rooms that the class schedule doesn't show.
-- Notifications haven't been tried on a real phone. They can arrive up to 15 minutes later than
+- Adding the site to a home screen, the map, favorites and turning on notifications have been tried on
+  a real phone. A real alert and a real check-in haven't, because classes start on January 27. Alerts can arrive up to 15 minutes later than
   planned, which the timing allows for.
 - 291 class meetings had no room assigned yet, so results will change before the term.
 - Hours are published for ESJ and Cambridge Community Center. Every other building uses the
@@ -236,14 +237,14 @@ empty in practice.
   department and be locked.
 - Seats and room features are shown as unknown.
 - Weather closures aren't detected.
-- Installing, full-screen opening and the tip haven't been tried on a real phone.
 - The check-in location check uses simulated locations in tests. Accuracy inside real buildings
   hasn't been measured.
-- Phone layouts are tested in emulated Chromium, not on real devices or Safari.
+- Phone layouts are tested in emulated Chromium, not in automated tests on
+  real devices or Safari.
 
 ## Privacy and responsible use
 
-- No accounts, tracking or analytics. Location is optional and never leaves the browser.
+- No accounts and no tracking. Location is optional and never leaves the browser.
 - A check-in stores a hash of a random ID kept in the browser, the room and two times. The ID is
   made on the first check-in. Nothing links it to a name. Ended check-ins are deleted the next time
   anyone checks in, or by the daily refresh. Room counts are public, so a count of 1 shows that
@@ -256,6 +257,12 @@ empty in practice.
   Google, Mozilla or Microsoft, encrypted so they can't read them.
 - The map page loads pictures from OpenStreetMap, which sees your network address, this site's
   address and the area you view. Other pages contact nobody else.
+- The site keeps daily totals of searches by hour, now or another time, size of the result, building
+  picked and rooms added to favorites. These are separate counters, so they can't be joined into one
+  visit. No IDs, addresses, locations or typed text are kept with them. To stop one network inflating
+  them, it is counted for up to an hour in the same hashed way as check-ins. Browsers that send Global
+  Privacy Control aren't counted. Only the site owner can see the totals. They show how often something
+  was used, not how many people used it or whether a building is busy.
 - Instructor names and enrolment numbers are not stored.
 - No clear university rule was found on studying in empty classrooms. The site says this is
   unverified. Don't enter locked rooms, and leave if a class or staff need the space.
@@ -270,11 +277,11 @@ TerpSpace is set up to run as one Vercel project with a Neon database, on free p
 Not built yet:
 
 - **Club and department bookings:** switch on the import once the university agrees.
-- **Room details:** seats and amenities, if a published source allows it.
-- **Final exams:** import the published exam schedule so finals week can be answered.
+- **Room details:** 25Live lists seats and technology, so this waits for the same permission.
+- **Final exams:** import the exam schedule so finals week can be answered. The university publishes it on
+  Testudo around the middle of the semester.
 - **Reliability estimates:** only after enough data exists to test them offline. Until then no
   probability is shown.
-- **Usage analytics:** aggregate only.
 
 ## License
 

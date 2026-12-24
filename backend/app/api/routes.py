@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import presence, push
+from app import presence, push, usage
 from app.api import schemas as s
 from app.api.errors import ApiError
 from app.availability import service
@@ -545,6 +545,7 @@ def subscribe(
             body.keys.p256dh,
             body.keys.auth,
             body.rooms,
+            body.min_minutes,
             now,
             _limiter(address, settings),
         )
@@ -575,3 +576,23 @@ def push_run(
     dataset = service.load_dataset(session, settings.terpspace_term)
     day = service.day_cache.get(session, dataset, now.date())
     return push.run(session, day, now, settings.cron_secret, settings.public_url)
+
+
+@router.post("/usage", status_code=204)
+def count_usage(
+    session: SessionDep,
+    now: NowDep,
+    body: s.UsageEvent,
+    address: Annotated[str, Depends(client_address)],
+    settings: SettingsDep,
+):
+    """Add to the daily totals. The website never waits for this."""
+    usage.record(
+        session,
+        _limiter(address, settings),
+        now,
+        later=body.search.later if body.search else None,
+        results=body.search.results if body.search else 0,
+        building=body.building,
+        favorite=body.favorite,
+    )
