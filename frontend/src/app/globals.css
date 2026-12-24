@@ -1,5 +1,100 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: light dark;
+  --paper: #f4f5f6;
+  --panel: #ffffff;
+  --ink: #17191c;
+  --muted: #565c64;
+  --line: #d9dce0;
+  --control: #858c95;
+  --red: #b3121d;
+  --gold: #ffd200;
+  --class: #2c3036;
+  --hatch: #c3c8ce;
+  --plate: #17191c;
+  --plate-ink: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #121417;
+    --panel: #1b1e22;
+    --ink: #f1f2f4;
+    --muted: #a9b0b9;
+    --line: #33383f;
+    --control: #7b838d;
+    --red: #ff7a80;
+    --gold: #ffd200;
+    --class: #59616b;
+    --hatch: #454b54;
+    --plate: #000000;
+    --plate-ink: #ffffff;
+  }
+}
+
 @theme inline {
+  --color-paper: var(--paper);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-red: var(--red);
+  --color-gold: var(--gold);
+  --color-class: var(--class);
+  --color-plate: var(--plate);
+  --color-plate-ink: var(--plate-ink);
   --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 3px solid var(--red);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+}
+
+/* Room numbers are set like door signs: narrow and heavy. */
+@utility signage {
+  font-stretch: 80%;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+@utility field {
+  height: 2.75rem;
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid var(--control);
+  background: var(--panel);
+  padding-inline: 0.75rem;
+  /* Below 16px, iOS zooms the page when a field is focused. */
+  font-size: 1rem;
+}
+
+@utility button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--control);
+  background: var(--panel);
+  padding-inline: 0.875rem;
+  font-weight: 600;
+}
+
+@utility hatched {
+  background-image: repeating-linear-gradient(-45deg, var(--hatch) 0 2px, transparent 2px 7px);
 }
