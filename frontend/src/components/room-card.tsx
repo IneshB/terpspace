@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { formatDistance, isFree, type Listed } from "@/lib/rooms";
 import { formatDuration, formatTime, minutesBetween, wallMinutes } from "@/lib/time";
+import { FavoriteButton } from "./favorites";
 import { HeadCount } from "./presence";
 import { RoomName } from "./ui";
 
@@ -52,7 +53,10 @@ export function RoomCard({
             <RoomName room={room} />
           </Link>
         </h2>
-        {free && showPeople && <HeadCount roomId={room.id} />}
+        <div className="flex items-start gap-1">
+          {free && showPeople && <HeadCount roomId={room.id} />}
+          <FavoriteButton roomId={room.id} />
+        </div>
       </div>
       <p className="text-sm text-muted">
         {room.building.name}
@@ -63,7 +67,7 @@ export function RoomCard({
           <span className="text-[0.9375rem] font-semibold">
             {free
               ? `Scheduled free until ${formatTime(end)}`
-              : `In class until ${formatTime(start)}, then scheduled free until ${formatTime(end)}`}
+              : `${item.occupied_by === "booking" ? "Booked" : "In class"} until ${formatTime(start)}, then scheduled free until ${formatTime(end)}`}
           </span>
           <span className="shrink-0 text-sm text-muted">{formatDuration(minutes)}</span>
         </p>

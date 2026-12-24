@@ -10,6 +10,19 @@ export type Status =
 export type Access =
   "within_building_hours" | "within_general_hours" | "outside_published_hours" | "unknown";
 
+export interface PushInfo {
+  public_key: string | null;
+}
+
+/** What the stored room bookings cover. */
+export interface Bookings {
+  read_at: string;
+  covers_from: string;
+  covers_to: string;
+  rooms: number;
+  includes_date: boolean;
+}
+
 export interface Notice {
   code: "demo_data" | "stale_data" | "special_date" | "outside_hours" | "unassigned_classes";
   message: string;
@@ -26,6 +39,7 @@ export interface Metadata {
     message: string | null;
     next_class_day: string | null;
   };
+  bookings: Bookings | null;
   eligible_rooms: number;
   warnings: Notice[];
 }
@@ -51,11 +65,12 @@ export interface RoomAvailability {
   room: Room;
   at: string;
   status: Status;
+  occupied_by: "class" | "booking" | null;
   access: Access;
   interval_start: string;
   interval_end: string;
   available_minutes: number;
-  ends_because: "class" | "closing" | "end_of_day" | null;
+  ends_because: "class" | "booking" | "closing" | "end_of_day" | null;
   next_class_start: string | null;
   next_free_start: string | null;
   next_free_end: string | null;
@@ -114,9 +129,11 @@ export interface Segment {
   start: string;
   end: string;
   status: Status;
+  occupied_by: "class" | "booking" | null;
 }
 
 export interface Timeline {
+  bookings_checked: boolean;
   meta: Metadata;
   room: Room;
   date: string;

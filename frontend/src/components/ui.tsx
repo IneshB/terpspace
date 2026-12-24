@@ -1,6 +1,7 @@
 import { CircleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Notice, Room } from "@/lib/types";
+import { campusParts, formatDay } from "@/lib/time";
+import type { Bookings, Notice, Room } from "@/lib/types";
 
 export function RoomName({ room }: { room: Room }) {
   return (
@@ -40,4 +41,12 @@ export function ErrorPanel({ message, onRetry }: { message: string; onRetry: () 
       </button>
     </div>
   );
+}
+
+/** Which club and department bookings the list knows about. */
+export function BookingNote({ bookings }: { bookings: Bookings | null }) {
+  if (!bookings) return "Club and department bookings aren't checked.";
+  return bookings.includes_date
+    ? `Club and department bookings are checked for ${bookings.rooms} rooms, as of ${formatDay(campusParts(bookings.read_at).date)}.`
+    : `Club and department bookings are only known through ${formatDay(bookings.covers_to)}.`;
 }

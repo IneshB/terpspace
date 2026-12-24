@@ -68,6 +68,8 @@ in to Vercel.
 - **Deployments:** every push to `main` goes live.
 - **The daily refresh** runs at 09:23 UTC. A failed refresh keeps the existing schedule and fails the
   workflow. Without the secret it skips and leaves a warning.
+- **Notifications** run every 30 minutes from 7 AM to 10 PM through Vercel Schedules (in beta). They
+  do nothing until `CRON_SECRET` is set.
 - **Migrations:** the refresh also runs when a push to `main` changes `backend/migrations/`. The new
   API can be live a minute or two before it finishes.
 
@@ -91,9 +93,37 @@ shows a notice once data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by defa
 | `DATABASE_URL` | Vercel | Added by the Neon integration (pooled) |
 | `DATABASE_URL` | GitHub Actions secret | The direct string |
 | `API_DATABASE_URL` | Vercel, Production only | Optional, see [Security settings](#security-settings) |
+| `CRON_SECRET` | Vercel, Production only | Optional, see [Notifications](#notifications) |
+| `BOOKINGS` | GitHub Actions variable | Optional, see [Room bookings](#room-bookings) |
 | `TERPSPACE_TERM` | Vercel, and a GitHub Actions variable | Optional, defaults to `202701` |
 
 Don't set `TERPSPACE_FIXED_NOW`: it freezes the clock.
+
+## Notifications
+
+1. Make a random value of 32 or more letters and digits with a password manager.
+2. In Vercel, open the project's **Settings, Environment Variables** and add it as `CRON_SECRET`, for
+   **Production** only, marked sensitive. Keep it out of the repository and chats.
+3. Redeploy. The Favorites page now offers notifications.
+
+Vercel sends the value with each scheduled run, so nobody else can start one. The key that signs
+alerts is derived from it. Changing it later stops alerts for everyone until they turn them off and
+on again. To stop all alerts, delete the variable and redeploy.
+
+Each run wakes the database for about 5 minutes, or roughly 20 of the 100 free compute hours a month
+at the smallest size.
+
+## Room bookings
+
+The import from 25Live is off. No published rule was found that allows or forbids automated reading,
+so ask the university first. Then add a repository **variable** (not a secret) on GitHub under
+**Settings, Secrets and variables, Actions, Variables**:
+
+- `BOOKINGS` set to `on` imports the next two weeks with each daily refresh, in three requests.
+- `BOOKINGS` set to `off` deletes the stored bookings at the next refresh and stops importing.
+
+Run **Refresh schedule** to apply a change at once. A failed or doubtful import fails the workflow and
+keeps the last good bookings.
 
 ## Security settings
 
@@ -106,7 +136,7 @@ number high: campus Wi-Fi can put many students behind one address, and each ope
 2 requests a minute. The free plan allows one such rule.
 
 **A database login with fewer rights.** The Neon integration gives the API the owner's login. To use
-one that can only read the schedule and change check-ins:
+one that can only read the schedule and change check-ins and notification sign-ups:
 
 1. In the Neon console, open **SQL Editor**, paste `scripts/api-role.sql` with your own long random
    password of letters and digits, and run it. Don't save the password in the repository.

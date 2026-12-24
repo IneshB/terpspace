@@ -11,10 +11,12 @@ from sqlalchemy.orm import Session
 from app import presence
 from app.config import get_settings
 from app.db import get_engine
+from app.ingestion.bookings import clear_bookings, import_bookings
 from app.ingestion.crosscheck import crosscheck
 from app.ingestion.pipeline import run_ingestion, safe_message
 from app.providers.fixture import FixtureProvider
 from app.providers.jupiterp import JupiterpClient
+from app.providers.live25 import Live25
 from app.providers.umdio import UmdioProvider
 
 
@@ -27,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     demo = commands.add_parser("seed-demo", help="load the bundled demo excerpt")
     demo.add_argument("--replace-live", action="store_true")
     commands.add_parser("crosscheck", help="compare stored meetings with Jupiterp")
+    booked = commands.add_parser("bookings", help="refresh room bookings from 25Live")
+    booked.add_argument("--clear", action="store_true", help="delete them instead")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -35,6 +39,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "crosscheck":
             with Session(get_engine()) as session:
                 report = crosscheck(session, args.term, JupiterpClient().fetch_room_meetings())
+        elif args.command == "bookings" and args.clear:
+            clear_bookings(get_engine())
+            report = {"cleared": True}
+        elif args.command == "bookings":
+            report = import_bookings(get_engine(), Live25(), args.term, datetime.now(UTC))
         elif args.command == "seed-demo":
             report = run_ingestion(
                 get_engine(), FixtureProvider(), args.term, replace_live=args.replace_live

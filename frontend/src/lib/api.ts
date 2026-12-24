@@ -33,6 +33,7 @@ export async function request<T>(
     if (signal.aborted) throw cause;
     throw new ApiError("TerpSpace can't be reached. Check your connection and try again.", 0);
   }
+  if (response.status === 204) return undefined as T;
   if (response.ok) return (await response.json()) as T;
   const body = await response.json().catch(() => null);
   throw new ApiError(

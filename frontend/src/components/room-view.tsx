@@ -18,17 +18,19 @@ import {
 import type { BuildingDetail, RoomAvailability, RoomDetail, Timeline } from "@/lib/types";
 import { Band, Body } from "./chrome";
 import { DayTimeline } from "./day-timeline";
+import { FavoriteButton } from "./favorites";
 import { CheckInPanel } from "./presence";
 import { ErrorPanel, Message, Notices, RoomName } from "./ui";
 
 function statusText(now: RoomAvailability): string {
+  const taken = now.occupied_by === "booking" ? "Booked" : "In class";
   switch (now.status) {
     case "scheduled_free":
       return `Scheduled free until ${formatTime(now.interval_end)}`;
     case "scheduled_occupied":
       return now.next_free_start && now.next_free_end
-        ? `In class until ${formatTime(now.next_free_start)}, then scheduled free until ${formatTime(now.next_free_end)}`
-        : `In class until ${formatTime(now.interval_end)}`;
+        ? `${taken} until ${formatTime(now.next_free_start)}, then scheduled free until ${formatTime(now.next_free_end)}`
+        : `${taken} until ${formatTime(now.interval_end)}`;
     case "outside_hours":
       return "Outside published classroom hours";
     case "building_access_unknown":
@@ -127,6 +129,9 @@ export function RoomView({ roomId }: { roomId: string }) {
           </span>
         </h1>
         <p className="mt-3 text-xl font-semibold text-balance">{statusText(now)}</p>
+        <div className="mt-3">
+          <FavoriteButton roomId={room.id} label />
+        </div>
       </Band>
       <Body>
         <div className="space-y-4">
@@ -190,7 +195,32 @@ export function RoomView({ roomId }: { roomId: string }) {
                 <ErrorPanel message={timeline.error.message} onRetry={timeline.reload} />
               )}
               {timeline.loading && !timeline.data && <p role="status">Loading the day…</p>}
-              {timeline.data && <DayTimeline timeline={timeline.data} now={meta.queried_at} />}
+              {timeline.data && (
+                <>
+                  <DayTimeline timeline={timeline.data} now={meta.queried_at} />
+                  <p className="mt-3 text-sm text-muted">
+                    {timeline.data.bookings_checked && timeline.data.meta.bookings ? (
+                      <>
+                        Includes club and department bookings, read from the university&apos;s
+                        25Live system{" "}
+                        {formatDay(campusParts(timeline.data.meta.bookings.read_at).date)}.
+                      </>
+                    ) : (
+                      <>
+                        Club and department bookings aren&apos;t checked for this room and date.
+                        Student groups can{" "}
+                        <a
+                          className="underline"
+                          href="https://stamp.umd.edu/host_event/how_reserve_space"
+                        >
+                          book classrooms
+                        </a>{" "}
+                        from 5 PM on weekdays and 8 AM on weekends.
+                      </>
+                    )}
+                  </p>
+                </>
+              )}
             </Panel>
 
             <div className="space-y-4">

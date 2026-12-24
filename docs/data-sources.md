@@ -73,7 +73,7 @@ assigned, so results before the semester are likely to change.
   and on weekends only for approved events. The Provost's page lists weekends and university
   holidays as closed.
 - Cambridge Community Center is 7 AM to 4 PM on weekdays. ESJ publishes 7 AM to 10 PM on weekdays.
-- The list of which rooms are GPCs is inside 25Live, which needs a login. For every other
+- 25Live marks which rooms are GPCs, but TerpSpace doesn't use that yet. For every other
   building the hours are therefore applied as a general limit and labelled as not confirmed.
 
 ## Can students study in an empty classroom?
@@ -88,10 +88,37 @@ Once a day, with at most four requests at a time and retries with backoff. A ref
 leaving existing data in place, if the section count doesn't match `X-Total-Count`, if more than
 5% of meetings can't be read, or if meetings drop by more than 20%.
 
+## Club and department bookings
+
+Researched on December 24, 2026. The import is built and tested but **off**.
+
+- **Rules for student groups:** the [Stamp](https://stamp.umd.edu/host_event/how_reserve_space) lets
+  them book classrooms while classes are in session, 5 to 10 PM on weekdays and 8 AM to 10 PM on
+  weekends.
+- **Stamp eCalendar** (`ecalendar.umd.edu`) returned an error page to every automated visit, so it
+  isn't used.
+- **25Live** (`25live.collegenet.com/pro/umd`) is the classroom booking system. Its guest view opens
+  without a login and includes student group bookings. No terms and no `robots.txt` were found that
+  allow or forbid automated reading. Because nothing says either way, the scheduled import stays off
+  until the university agrees.
+- **What is requested:** one room list and one request per week of bookings, in the "minimal" form
+  that leaves out event names and people. Only room, start and end are stored. Cancelled bookings
+  are ignored.
+- **Coverage:** 327 of the 562 listed rooms. The rest are always shown as not checked.
+- **Comparison, February 1 to 14, 2027:** 12,385 of 12,403 known classes were in 25Live too. For
+  Wednesday, February 3, it removed 28 of 303 rooms free at 10:30 AM and 30 of 463 at 6:30 PM.
+- **Safety:** an import is refused if it has no bookings, loses more than 10% of the rooms, or holds
+  fewer than 90% of the known classes. The previous bookings then stay.
+
+## Map
+
+Map pictures come from OpenStreetMap's own tile servers under their
+[usage policy](https://operations.osmfoundation.org/policies/tiles/): with attribution, normal
+browser caching and no bulk loading. Building positions come from umd.io.
+
 ## Not covered
 
-Final exams, club meetings, reserved events, maintenance and temporary closures aren't in any of
-these sources.
+Final exams, maintenance and temporary closures aren't in any of these sources.
 
 ## Check against Testudo
 

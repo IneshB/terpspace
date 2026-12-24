@@ -6,7 +6,8 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  // The campus map's pictures.
+  "img-src 'self' data: https://tile.openstreetmap.org",
   `connect-src 'self' ${process.env.NEXT_PUBLIC_API_BASE_URL ?? ""}`.trim(),
   "object-src 'none'",
   "base-uri 'none'",

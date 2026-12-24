@@ -2,6 +2,9 @@
 
 import { Smartphone, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useApi } from "@/lib/api";
+import { isInstalled, phoneKind } from "@/lib/device";
+import type { PushInfo } from "@/lib/types";
 
 const KEY = "terpspace.install-tip";
 
@@ -10,23 +13,16 @@ interface InstallPromptEvent extends Event {
   prompt: () => Promise<unknown>;
 }
 
-type Phone = "apple" | "android" | null;
+type Phone = ReturnType<typeof phoneKind>;
 
 function phone(): Phone {
-  const installed =
-    window.matchMedia("(display-mode: standalone)").matches ||
-    ("standalone" in navigator && navigator.standalone === true);
-  if (installed) return null;
+  if (isInstalled()) return null;
   try {
     if (localStorage.getItem(KEY)) return null;
   } catch {
     // Storage is blocked, so the tip can only be closed for this visit.
   }
-  const agent = navigator.userAgent;
-  if (/Android/.test(agent)) return "android";
-  // iPads describe themselves as Macs, but Macs have no touch screen.
-  const pad = /Macintosh/.test(agent) && navigator.maxTouchPoints > 1;
-  return pad || /iPhone|iPad|iPod/.test(agent) ? "apple" : null;
+  return phoneKind();
 }
 
 const never = () => () => {};
@@ -36,6 +32,7 @@ export function InstallTip() {
   const kind = useSyncExternalStore<Phone>(never, phone, () => null);
   const [closed, setClosed] = useState(false);
   const [open, setOpen] = useState(false);
+  const push = useApi<PushInfo>(kind && !closed ? "/push" : null);
   const [offer, setOffer] = useState<InstallPromptEvent | null>(null);
 
   useEffect(() => {
@@ -95,6 +92,11 @@ export function InstallTip() {
           <X aria-hidden="true" className="size-4" />
         </button>
       </div>
+      {push.data?.public_key && (
+        <p className="-mt-1 pr-4 pb-3 pl-6">
+          Then you can turn on notifications for your favorite rooms, on the Favorites page.
+        </p>
+      )}
       {open && (
         <ol className="list-decimal space-y-1 pr-4 pb-3 pl-4">
           {kind === "apple" ? (

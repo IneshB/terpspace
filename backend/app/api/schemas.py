@@ -1,10 +1,10 @@
 from datetime import date, datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
 from app.availability.calendar import DayKind
-from app.availability.engine import Access, EndsBecause, Status
+from app.availability.engine import Access, EndsBecause, OccupiedBy, Status
 
 Flag = Literal["access_not_confirmed", "rarely_scheduled"]
 WarningCode = Literal[
@@ -30,6 +30,16 @@ class DataStatus(BaseModel):
     unassigned_classes: int
 
 
+class BookingStatus(BaseModel):
+    """Bookings read from the university's 25Live system. Null when they aren't used."""
+
+    read_at: datetime
+    covers_from: date
+    covers_to: date
+    rooms: int = Field(description="Listed rooms that 25Live covers. Others aren't checked.")
+    includes_date: bool
+
+
 class CalendarStatus(BaseModel):
     date: date
     kind: DayKind
@@ -51,6 +61,7 @@ class Metadata(BaseModel):
     term: TermInfo
     data: DataStatus
     calendar: CalendarStatus
+    bookings: BookingStatus | None
     eligible_rooms: int
     warnings: list[Notice]
 
@@ -84,6 +95,7 @@ class RoomAvailability(BaseModel):
     room: RoomSummary
     at: datetime
     status: Status
+    occupied_by: OccupiedBy | None
     access: Access
     interval_start: datetime
     interval_end: datetime
@@ -153,12 +165,14 @@ class TimelineSegment(BaseModel):
     start: datetime
     end: datetime
     status: Status
+    occupied_by: OccupiedBy | None
 
 
 class Timeline(BaseModel):
     meta: Metadata
     room: RoomSummary
     date: date
+    bookings_checked: bool = Field(description="Whether bookings are known for this room and date.")
     segments: list[TimelineSegment]
     classes: list[ScheduledClass]
 
@@ -180,3 +194,22 @@ class Presence(BaseModel):
         "mean it is empty."
     )
     mine: MyCheckIn | None = Field(description="The caller's own check-in.")
+
+
+class PushInfo(BaseModel):
+    public_key: str | None = Field(description="Null when notifications aren't set up.")
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(max_length=120)
+    auth: str = Field(max_length=40)
+
+
+class PushSubscriptionRequest(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    keys: PushKeys
+    rooms: list[Annotated[str, Field(max_length=40)]] = Field(max_length=30)
+
+
+class PushEndpoint(BaseModel):
+    endpoint: str = Field(max_length=1000)

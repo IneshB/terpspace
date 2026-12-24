@@ -59,3 +59,10 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SHRINK: ${{ inputs.allow_shrink && '--allow-shrink' || '' }}
         run: uv run --no-dev python -m app.cli ingest $SHRINK
+      # Room bookings from 25Live, only once the repository variable BOOKINGS says so.
+      - if: steps.check.outputs.ready == 'true' && vars.BOOKINGS == 'on'
+        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
+        run: uv run --no-dev python -m app.cli bookings
+      - if: steps.check.outputs.ready == 'true' && vars.BOOKINGS == 'off'
+        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
+        run: uv run --no-dev python -m app.cli bookings --clear

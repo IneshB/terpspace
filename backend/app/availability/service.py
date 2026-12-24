@@ -24,6 +24,8 @@ from app.availability.engine import (
     status_at,
 )
 from app.models import (
+    Booking,
+    BookingFeed,
     Building,
     BuildingHours,
     CalendarException,
@@ -32,7 +34,7 @@ from app.models import (
     Room,
     Term,
 )
-from app.timeutils import CAMPUS_TZ
+from app.timeutils import CAMPUS_TZ, end_of_day, start_of_day
 
 RARELY_SCHEDULED_SLOTS = 2
 CACHED_DAYS = 32
@@ -40,6 +42,19 @@ CACHED_DAYS = 32
 
 class DatasetUnavailableError(RuntimeError):
     """No successful import exists, so nothing can be said about any room."""
+
+
+@dataclass(frozen=True)
+class Bookings:
+    """Which rooms and dates the stored bookings cover."""
+
+    read_at: datetime
+    covers_from: date
+    covers_to: date
+    room_ids: frozenset[int]
+
+    def covers(self, day: date) -> bool:
+        return self.covers_from <= day <= self.covers_to
 
 
 @dataclass(frozen=True)
@@ -51,6 +66,7 @@ class Dataset:
     data_as_of: datetime
     refreshed_at: datetime
     unassigned_meetings: int
+    bookings: Bookings | None = None
 
     def is_stale(self, now: datetime, max_age_hours: int) -> bool:
         return not self.is_demo and now - self.data_as_of > timedelta(hours=max_age_hours)
@@ -85,6 +101,7 @@ class RoomDay:
     room: RoomInfo
     segments: tuple[Segment, ...]
     hours: DayHours | None
+    bookings_checked: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,6 +132,7 @@ def load_dataset(session: Session, term_id: str) -> Dataset:
         .where(CalendarException.term_id == term_id)
         .order_by(CalendarException.starts_on)
     )
+    feed = session.scalar(select(BookingFeed))
     return Dataset(
         run_id=run.id,
         term=TermCalendar(
@@ -129,6 +147,9 @@ def load_dataset(session: Session, term_id: str) -> Dataset:
         data_as_of=run.data_as_of,
         refreshed_at=run.finished_at,
         unassigned_meetings=run.stats.get("meetings_room_tba", 0),
+        bookings=Bookings(feed.read_at, feed.covers_from, feed.covers_to, frozenset(feed.room_ids))
+        if feed
+        else None,
     )
 
 
@@ -188,13 +209,33 @@ def load_day(session: Session, dataset: Dataset, day: date) -> Day:
     )
     for room_id, starts_at, ends_at, starts_on, ends_on in rows:
         meetings[room_id].append(MeetingTime(day.weekday(), starts_at, ends_at, starts_on, ends_on))
+    booked: dict[int, list[tuple[datetime, datetime]]] = defaultdict(list)
+    covered = frozenset()
+    if dataset.bookings and dataset.bookings.covers(day):
+        covered = dataset.bookings.room_ids
+        for booking in session.scalars(
+            select(Booking).where(
+                Booking.starts_at < end_of_day(day), Booking.ends_at > start_of_day(day)
+            )
+        ):
+            booked[booking.room_id].append((booking.starts_at, booking.ends_at))
     rooms = []
     for room, building in session.execute(room_query()):
         info = room_info(room, building)
         room_hours = hours.get(info.building_id, hours.get(None))
         rooms.append(
             RoomDay(
-                info, tuple(build_day(calendar, meetings.get(info.id, ()), room_hours)), room_hours
+                info,
+                tuple(
+                    build_day(
+                        calendar,
+                        meetings.get(info.id, ()),
+                        room_hours,
+                        bookings=booked.get(info.id, ()),
+                    )
+                ),
+                room_hours,
+                info.id in covered,
             )
         )
     return Day(calendar, tuple(rooms))
@@ -203,12 +244,13 @@ def load_day(session: Session, dataset: Dataset, day: date) -> Day:
 class DayCache:
     def __init__(self, size: int = CACHED_DAYS) -> None:
         self._size = size
-        self._days: OrderedDict[tuple[str, int, date], Day] = OrderedDict()
+        self._days: OrderedDict[tuple, Day] = OrderedDict()
         self._lock = Lock()
 
     def get(self, session: Session, dataset: Dataset, day: date) -> Day:
         # The database URL keeps separate databases apart.
-        key = (str(session.get_bind().url), dataset.run_id, day)
+        read_at = dataset.bookings.read_at if dataset.bookings else None
+        key = (str(session.get_bind().url), dataset.run_id, read_at, day)
         with self._lock:
             if key in self._days:
                 self._days.move_to_end(key)

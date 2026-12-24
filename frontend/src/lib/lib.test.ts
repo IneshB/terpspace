@@ -65,6 +65,7 @@ function room(id: string, changes: Partial<RoomAvailability> = {}, rare = false)
     },
     at: "2027-02-03T10:30:00-05:00",
     status: "scheduled_free",
+    occupied_by: null,
     access: "within_general_hours",
     interval_start: "2027-02-03T09:00:00-05:00",
     interval_end: "2027-02-03T12:00:00-05:00",

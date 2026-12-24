@@ -26,7 +26,7 @@ PER_NETWORK_AND_ROOM = 30
 
 
 class TooManyCheckInsError(RuntimeError):
-    """This network has used up its new check-ins for the hour."""
+    """This network has used up its new check-ins or subscriptions for the hour."""
 
 
 @dataclass(frozen=True)
@@ -44,11 +44,15 @@ class Limiter:
         message = "|".join(map(str, parts)).encode()
         return digest(sha256(self.secret.encode()).digest(), message, "sha256").hex()
 
-    def count(self, session: Session, room_id: int, now: datetime) -> None:
+    def count_check_in(self, session: Session, room_id: int, now: datetime) -> None:
+        self.count(session, now, (PER_NETWORK,), (PER_NETWORK_AND_ROOM, room_id))
+
+    def count(self, session: Session, now: datetime, *limits: tuple) -> None:
+        """Use up one of each (limit, *what it applies to), or raise if any has run out."""
         start = now.replace(minute=0, second=0, microsecond=0)
         hour, network = int(start.timestamp()), _network(self.address)
         # Always in this order, so two requests can't wait on each other.
-        for limit, *parts in ((PER_NETWORK,), (PER_NETWORK_AND_ROOM, room_id)):
+        for limit, *parts in limits:
             used = session.scalar(
                 insert(CheckInLimit)
                 .values(key=self._hash(hour, network, *parts), used=1, expires_at=start + WINDOW)
@@ -122,7 +126,7 @@ def check_in(
         )
     )
     if not already_here:
-        limiter.count(session, room_id, now)
+        limiter.count_check_in(session, room_id, now)
     values = {
         "room_id": room_id,
         "checked_in_at": now,

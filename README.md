@@ -10,7 +10,8 @@ gap in the timetable doesn't mean a room is empty, unlocked or open to you.
 This is an independent student project. It is not affiliated with or endorsed by the University of
 Maryland.
 
-**Status:** the MVP runs locally on real Spring 2027 data. It is not deployed yet.
+**Live site:** <https://terpspace-two.vercel.app>, with real Spring 2027 data that refreshes daily.
+Before classes start on January 27, 2027, pick a date in the term to see rooms.
 
 ## Screenshots
 
@@ -25,11 +26,21 @@ counts are samples added for the pictures.
 
 ![Room page on a computer](docs/images/room-desktop.png)
 
+| Campus map | Favorites |
+|---|---|
+| ![Campus map on a phone](docs/images/map-phone.png) | ![Favorite rooms on a phone](docs/images/favorites-phone.png) |
+
+![Campus map on a computer](docs/images/map-desktop.png)
+
 ## Features
 
 - Rooms scheduled free now, longest first, with search and filters for building and length
 - The same search for any date and time in the term
 - A page per room with its day timeline, weekly classes and access hours
+- A campus map with free-room counts, linked to a building list
+- Favorite rooms, saved in your browser
+- Optional notifications shortly before a favorite room is scheduled free (needs one setting, see
+  [Notifications](#notifications))
 - Check-ins: say which room you're in, and see how many students are in each free room
 - Can be added to a phone's home screen and opened like an app
 - Distance sorting that keeps your location in the browser
@@ -53,6 +64,32 @@ Open a room that is scheduled free and choose **I'm in this room**. No account i
   clearing site data, can be counted twice. The location check runs on the student's own device, so
   it stops casual fakes, but not someone who fakes a location or calls the API directly. The server
   limits new check-ins per network to 30 per room and 300 in total each hour.
+
+## Notifications
+
+Star some rooms, open **Favorites** and choose **Turn on**. On an iPhone this only works after adding
+TerpSpace to the home screen and opening it from there. The option appears once the site owner has set
+`CRON_SECRET`, as described in the [deployment guide](docs/deployment.md#notifications).
+
+- **When:** a job runs every 30 minutes from 7 AM to 10 PM. It announces favorite rooms whose class
+  ends within about 45 minutes, if they are then scheduled free for 45 minutes or more. Several rooms
+  share one notification.
+- **What it's based on:** the class schedule, and each alert says so. Check-ins never cause one.
+- **Turning it off:** the same page. The browser's address and room list are deleted right away, or
+  after 120 days without a visit.
+
+## Club and department bookings
+
+A class schedule doesn't show that a club booked a room. The university's booking system, 25Live, has
+a guest view that does. TerpSpace can import it, but the import is **switched off** until the
+university confirms that automated reading is welcome. While it is off, the site says bookings
+aren't checked.
+
+When it is on, booked rooms show as "Booked" and never as free. Only room and times are requested
+and stored, never event names or people. It covers the next two weeks for 327 of the 562 listed
+rooms. Details are in [docs/data-sources.md](docs/data-sources.md#club-and-department-bookings).
+
+Students can't report a room as taken, because someone could do that to keep it for themselves.
 
 ## Use it like an app
 
@@ -82,6 +119,9 @@ flowchart LR
   engine --> api[FastAPI]
   api --> web[Next.js site]
   web -- check-ins --> api
+  live25[25Live bookings<br/>off by default] -.-> ingest
+  api -- alerts --> phones[Browser push services]
+  osm[OpenStreetMap tiles] --> web
   jupiterp[Jupiterp API] -. cross-check .-> db
 ```
 
@@ -93,7 +133,7 @@ flowchart LR
 
 | Part | Built with |
 |---|---|
-| Frontend | Next.js, React, TypeScript, Tailwind CSS, Lucide |
+| Frontend | Next.js, React, TypeScript, Tailwind CSS, Leaflet, Lucide |
 | Backend | Python 3.12, FastAPI, Pydantic, SQLAlchemy, Alembic |
 | Database | PostgreSQL 16 |
 | Tests | Pytest, Vitest, Playwright, axe |
@@ -139,6 +179,7 @@ Run these in `backend/`:
 | Command | What it does |
 |---|---|
 | `uv run python -m app.cli ingest` | Refresh from umd.io. Safe to repeat. |
+| `uv run python -m app.cli bookings` | Import room bookings. `--clear` deletes them. See the note above first. |
 | `uv run python -m app.cli seed-demo` | Load demo data |
 | `uv run python -m app.cli crosscheck` | Compare stored meetings with Jupiterp |
 | `uv run python -m scripts.build_demo_fixture` | Rebuild the demo file from live data |
@@ -151,6 +192,7 @@ Run these in `backend/`:
 | `TERPSPACE_TERM` | API, ingestion | Semester, `202701` for Spring 2027 |
 | `TERPSPACE_CORS_ORIGINS` | API | Allowed website addresses, comma-separated |
 | `TERPSPACE_STALE_AFTER_HOURS` | API | When to show the old-data notice |
+| `CRON_SECRET` | API | Turns on notifications. A random value of 32 characters or more |
 | `TERPSPACE_FIXED_NOW` | API | Development only: pin the clock |
 | `NEXT_PUBLIC_API_BASE_URL` | Frontend | API address, if it isn't `localhost:8000` in development or the website's own address in production |
 
@@ -181,7 +223,11 @@ empty in practice.
 
 ## Known limitations
 
-- Exams, club meetings, reserved events, maintenance and closures aren't in the data.
+- Exams, maintenance and closures aren't in the data. Club and department bookings aren't either
+  while that import is off, so a room shown as free can be booked. In one February week, 25Live had
+  about 870 bookings in listed rooms that the class schedule doesn't show.
+- Notifications haven't been tried on a real phone. They can arrive up to 15 minutes later than
+  planned, which the timing allows for.
 - 291 class meetings had no room assigned yet, so results will change before the term.
 - Hours are published for ESJ and Cambridge Community Center. Every other building uses the
   general classroom hours, labelled as unconfirmed.
@@ -205,6 +251,11 @@ empty in practice.
 - To stop one person inventing a crowd, new check-ins are counted per network for up to an hour,
   under a keyed hash that can't be turned back into an address without the database password. The
   app never stores addresses itself. The hosting company handles them to deliver pages.
+- Favorites stay in the browser. If you turn on notifications, the server stores the list with the
+  browser's push address and keys, not linked to a check-in or a name. Alerts pass through Apple,
+  Google, Mozilla or Microsoft, encrypted so they can't read them.
+- The map page loads pictures from OpenStreetMap, which sees your network address, this site's
+  address and the area you view. Other pages contact nobody else.
 - Instructor names and enrolment numbers are not stored.
 - No clear university rule was found on studying in empty classrooms. The site says this is
   unverified. Don't enter locked rooms, and leave if a class or staff need the space.
@@ -218,10 +269,10 @@ TerpSpace is set up to run as one Vercel project with a Neon database, on free p
 
 Not built yet:
 
-- **Version 2:** campus map, reports on room conditions, favourites, room amenities and
-  notifications.
+- **Club and department bookings:** switch on the import once the university agrees.
+- **Room details:** seats and amenities, if a published source allows it.
 - **Final exams:** import the published exam schedule so finals week can be answered.
-- **Reliability estimates:** only after enough reports exist to test them offline. Until then no
+- **Reliability estimates:** only after enough data exists to test them offline. Until then no
   probability is shown.
 - **Usage analytics:** aggregate only.
 

@@ -5,12 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useApi } from "@/lib/api";
 import { isFree, type Position, selectRooms, type Sort } from "@/lib/rooms";
-import { campusParts, formatClock, formatDay, formatTime, isDate, isTime } from "@/lib/time";
+import { campusParts, formatClock, formatDay, formatTime } from "@/lib/time";
 import type { AvailabilityList, BuildingList } from "@/lib/types";
 import { Band, Body } from "./chrome";
 import { InstallTip } from "./install-tip";
 import { RoomCard } from "./room-card";
-import { ErrorPanel, Notices } from "./ui";
+import { BookingNote, ErrorPanel, Notices } from "./ui";
+import { updateParams, useWhen, WhenControl } from "./when";
 
 const PAGE = 30;
 const DURATIONS = [
@@ -21,22 +22,10 @@ const DURATIONS = [
   [180, "3 hours or more"],
 ] as const;
 
-function update(changes: Record<string, string | null>) {
-  const params = new URLSearchParams(window.location.search);
-  for (const [key, value] of Object.entries(changes)) {
-    if (value) params.set(key, value);
-    else params.delete(key);
-  }
-  const query = params.toString();
-  window.history.replaceState(null, "", query ? `?${query}` : window.location.pathname);
-}
-
 export function Finder() {
   const params = useSearchParams();
-  const date = params.get("date");
-  const time = params.get("time");
-  const chosen = isDate(date) && isTime(time) ? { date, time } : null;
-  const badTime = (date !== null || time !== null) && !chosen;
+  const when = useWhen();
+  const { chosen, linkQuery } = when;
 
   const query = params.get("q") ?? "";
   // The box keeps its own text so typing never waits on the URL.
@@ -57,13 +46,7 @@ export function Finder() {
         ? "nearest"
         : "longest";
 
-  const common = "limit=1000&include_occupied=true";
-  const rooms = useApi<AvailabilityList>(
-    chosen
-      ? `/free-at?date=${chosen.date}&time=${encodeURIComponent(chosen.time)}&${common}`
-      : `/free-now?${common}`,
-    chosen ? undefined : 60_000,
-  );
+  const rooms = useApi<AvailabilityList>(when.path, chosen ? undefined : 60_000);
   const buildings = useApi<BuildingList>("/buildings");
 
   const deferredQuery = useDeferredValue(query);
@@ -82,12 +65,7 @@ export function Finder() {
 
   function change(changes: Record<string, string | null>) {
     setShown(PAGE);
-    update(changes);
-  }
-
-  function pickTime(part: { date?: string; time?: string }) {
-    const base = chosen ?? campusParts(rooms.data?.at ?? new Date());
-    change({ date: part.date || base.date, time: part.time || base.time });
+    updateParams(changes);
   }
 
   function locate() {
@@ -121,10 +99,6 @@ export function Finder() {
   const activeFilters = [building, minMinutes, includeLater].filter(Boolean).length;
   const filtered = Boolean(query || building || minMinutes);
   const nextDay = meta?.calendar.next_class_day;
-  const linkQuery = chosen ? `?date=${chosen.date}&time=${encodeURIComponent(chosen.time)}` : "";
-
-  const whenTab = (on: boolean) =>
-    `min-h-11 rounded-lg px-4 font-semibold ${on ? "bg-white text-[#12201b]" : "text-band-ink"}`;
 
   return (
     <>
@@ -165,48 +139,7 @@ export function Finder() {
                 }}
               />
             </div>
-            <div className="flex flex-wrap gap-2">
-              <div
-                role="group"
-                aria-label="When"
-                className="flex shrink-0 rounded-lg bg-white/15 max-sm:w-full max-sm:*:flex-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={!chosen}
-                  className={whenTab(!chosen)}
-                  onClick={() => change({ date: null, time: null })}
-                >
-                  Now
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={Boolean(chosen)}
-                  className={whenTab(Boolean(chosen))}
-                  onClick={() => !chosen && pickTime({})}
-                >
-                  Another time
-                </button>
-              </div>
-              {chosen && (
-                <div className="grid min-w-0 flex-1 grid-cols-[1.15fr_1fr] gap-2 text-ink">
-                  <input
-                    type="date"
-                    aria-label="Date"
-                    className="field min-w-0 border-transparent px-2"
-                    value={chosen.date}
-                    onChange={(e) => e.target.value && pickTime({ date: e.target.value })}
-                  />
-                  <input
-                    type="time"
-                    aria-label="Time"
-                    className="field min-w-0 border-transparent px-2"
-                    value={chosen.time}
-                    onChange={(e) => e.target.value && pickTime({ time: e.target.value })}
-                  />
-                </div>
-              )}
-            </div>
+            <WhenControl when={when} at={rooms.data?.at} change={change} />
           </div>
         </div>
       </Band>
@@ -296,7 +229,7 @@ export function Finder() {
               {locationError}
             </p>
           )}
-          {badTime && (
+          {when.bad && (
             <p role="alert" className="text-sm text-alert">
               The date or time in this link isn&apos;t valid, so this shows rooms for now.
             </p>
@@ -376,7 +309,8 @@ export function Finder() {
             <p className="max-w-[75ch] pt-2 text-sm text-muted">
               From class schedules read {formatDay(campusParts(meta.data.data_as_of).date)} at{" "}
               {formatTime(meta.data.data_as_of)}. Building hours are mostly general ones, so a room
-              may be locked. {!chosen && "Student counts are self-reported. "}
+              may be locked. <BookingNote bookings={meta.bookings} />{" "}
+              {!chosen && "Student counts are self-reported. "}
               {meta.warnings.find((w) => w.code === "unassigned_classes")?.message}{" "}
               <button type="button" className="font-semibold underline" onClick={rooms.reload}>
                 Refresh

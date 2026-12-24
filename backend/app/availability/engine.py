@@ -32,8 +32,15 @@ class Access(StrEnum):
     UNKNOWN = "unknown"
 
 
+class OccupiedBy(StrEnum):
+    CLASS = "class"
+    # In the university's booking system but not in the class schedule.
+    BOOKING = "booking"
+
+
 class EndsBecause(StrEnum):
     CLASS = "class"
+    BOOKING = "booking"
     CLOSING = "closing"
     END_OF_DAY = "end_of_day"
 
@@ -66,12 +73,14 @@ class Segment:
     start: datetime
     end: datetime
     status: Status
+    occupied_by: OccupiedBy | None = None
 
 
 @dataclass(frozen=True)
 class Availability:
     at: datetime
     status: Status
+    occupied_by: OccupiedBy | None
     access: Access
     interval_start: datetime
     interval_end: datetime
@@ -109,6 +118,7 @@ def build_day(
     meetings: Iterable[MeetingTime],
     hours: DayHours | None,
     *,
+    bookings: Iterable[tuple[datetime, datetime]] = (),
     schedule_known: bool = True,
 ) -> list[Segment]:
     """Split the campus-local day into segments covering midnight to midnight."""
@@ -123,6 +133,11 @@ def build_day(
         if calendar.classes_suspended
         else _merge((at(m.starts_at), at(m.ends_at)) for m in meetings if m.meets_on(day))
     )
+    booked = _merge(
+        (max(start.astimezone(CAMPUS_TZ), day_start), min(end.astimezone(CAMPUS_TZ), day_end))
+        for start, end in bookings
+        if start < day_end and end > day_start
+    )
     if hours is None:
         window = (day_start, day_end)
     elif hours.opens is None or hours.closes is None:
@@ -130,19 +145,28 @@ def build_day(
     else:
         window = (at(hours.opens), at(hours.closes))
 
-    edges = {day_start, day_end, *(edge for pair in occupied for edge in pair), *(window or ())}
+    edges = {
+        day_start,
+        day_end,
+        *(edge for pair in (*occupied, *booked) for edge in pair),
+        *(window or ()),
+    }
     ordered = sorted(edges)
     segments: list[Segment] = []
     for start, end in zip(ordered, ordered[1:], strict=False):
+        occupied_by = None
         if any(a <= start < b for a, b in occupied):
-            status = Status.SCHEDULED_OCCUPIED
+            status, occupied_by = Status.SCHEDULED_OCCUPIED, OccupiedBy.CLASS
+        elif any(a <= start < b for a, b in booked):
+            status, occupied_by = Status.SCHEDULED_OCCUPIED, OccupiedBy.BOOKING
         else:
             in_hours = window is not None and window[0] <= start < window[1]
             status = _gap_status(calendar, hours, in_hours, schedule_known)
-        if segments and segments[-1].status is status:
-            segments[-1] = Segment(segments[-1].start, end, status)
+        last = segments[-1] if segments else None
+        if last and last.status is status and last.occupied_by is occupied_by:
+            segments[-1] = Segment(last.start, end, status, occupied_by)
         else:
-            segments.append(Segment(start, end, status))
+            segments.append(Segment(start, end, status, occupied_by))
     return segments
 
 
@@ -170,12 +194,15 @@ def status_at(
         raise ValueError("at is not on the day covered by these segments")
     current, later = segments[index], segments[index + 1 :]
 
-    next_class = next((s.start for s in later if s.status is Status.SCHEDULED_OCCUPIED), None)
+    next_class = next((s.start for s in later if s.occupied_by is OccupiedBy.CLASS), None)
+    next_booking = next((s.start for s in later if s.occupied_by is OccupiedBy.BOOKING), None)
     is_free = current.status is Status.SCHEDULED_FREE
     ends_because = None
     if is_free or current.status is Status.BUILDING_ACCESS_UNKNOWN:
         if next_class == current.end:
             ends_because = EndsBecause.CLASS
+        elif next_booking == current.end:
+            ends_because = EndsBecause.BOOKING
         elif later:
             ends_because = EndsBecause.CLOSING
         else:
@@ -186,6 +213,7 @@ def status_at(
     return Availability(
         at=at,
         status=current.status,
+        occupied_by=current.occupied_by,
         access=_access(calendar, hours, at),
         interval_start=current.start,
         interval_end=current.end,

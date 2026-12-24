@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 
-// There is deliberately no service worker: a saved copy could show old availability as current.
+// The service worker (public/sw.js) only shows notifications. It saves no pages, because a saved
+// copy could show old availability as current.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",

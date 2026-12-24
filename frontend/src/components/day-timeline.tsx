@@ -44,7 +44,7 @@ export function DayTimeline({ timeline, now }: { timeline: Timeline; now: string
             >
               <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
                 <p className={quiet ? "text-sm leading-6" : "font-semibold"}>
-                  {LABELS[segment.status]}
+                  {segment.occupied_by === "booking" ? "Booked" : LABELS[segment.status]}
                 </p>
                 {current && (
                   <span className="rounded-full bg-people px-2 py-0.5 text-xs font-semibold text-people-ink">

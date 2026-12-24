@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import presence
+from app import presence, push
 from app.api import schemas as s
 from app.api.errors import ApiError
 from app.availability import service
@@ -146,6 +146,15 @@ def _metadata(dataset: Dataset, day: Day, now: datetime, settings: Settings) -> 
             if calendar.timetable_applies
             else term.next_class_day(calendar.day),
         ),
+        bookings=s.BookingStatus(
+            read_at=bookings.read_at,
+            covers_from=bookings.covers_from,
+            covers_to=bookings.covers_to,
+            rooms=sum(r.room.id in bookings.room_ids for r in day.rooms),
+            includes_date=bookings.covers(calendar.day),
+        )
+        if (bookings := dataset.bookings)
+        else None,
         eligible_rooms=len(day.rooms),
         warnings=warnings,
     )
@@ -446,9 +455,14 @@ def room_timeline(
         meta=_metadata(dataset, day, now, settings),
         room=_room(found.room),
         date=wanted,
+        bookings_checked=found.bookings_checked,
         segments=[s.TimelineSegment(**vars(x)) for x in found.segments],
         classes=classes,
     )
+
+
+def _limiter(address: str, settings: Settings) -> presence.Limiter:
+    return presence.Limiter(address, settings.api_database_url or settings.database_url)
 
 
 def _presence(
@@ -490,7 +504,7 @@ def check_in(
         raise ApiError(
             409, "room_not_free", "You can only check in while a room is scheduled free."
         )
-    limiter = presence.Limiter(address, settings.api_database_url or settings.database_url)
+    limiter = _limiter(address, settings)
     try:
         presence.check_in(session, visitor, found.room.id, now, current.interval_end, limiter)
     except presence.TooManyCheckInsError as exc:
@@ -505,3 +519,59 @@ def check_out(session: SessionDep, now: NowDep, visitor: VisitorDep, response: R
     """Leave the room you checked in to. Does nothing if you weren't in one."""
     presence.leave(session, visitor)
     return _presence(session, now, visitor, response)
+
+
+@router.get("/push", response_model=s.PushInfo)
+def push_info(settings: SettingsDep):
+    """The key a browser needs to subscribe to notifications."""
+    return s.PushInfo(public_key=push.public_key(settings.cron_secret))
+
+
+@router.put("/push-subscription", status_code=204)
+def subscribe(
+    session: SessionDep,
+    now: NowDep,
+    body: s.PushSubscriptionRequest,
+    address: Annotated[str, Depends(client_address)],
+    settings: SettingsDep,
+):
+    """Send alerts to this browser when any of these rooms is about to be scheduled free."""
+    if not push.enabled(settings.cron_secret):
+        raise ApiError(503, "notifications_off", "Notifications aren't available right now.")
+    try:
+        push.subscribe(
+            session,
+            body.endpoint,
+            body.keys.p256dh,
+            body.keys.auth,
+            body.rooms,
+            now,
+            _limiter(address, settings),
+        )
+    except push.InvalidSubscriptionError as exc:
+        raise ApiError(422, "invalid_request", "That isn't a usable subscription.") from exc
+    except presence.TooManyCheckInsError as exc:
+        raise ApiError(
+            429, "too_many_subscriptions", "Too many requests from this network. Try again later."
+        ) from exc
+
+
+@router.delete("/push-subscription", status_code=204)
+def unsubscribe(session: SessionDep, body: s.PushEndpoint):
+    """Stop alerts and delete the subscription."""
+    push.unsubscribe(session, body.endpoint)
+
+
+@router.post("/push-run", include_in_schema=False)
+def push_run(
+    session: SessionDep,
+    settings: SettingsDep,
+    now: NowDep,
+    authorization: Annotated[str, Header()] = "",
+) -> dict[str, int]:
+    """Called by Vercel's scheduler. Checked first, so other callers never reach the database."""
+    if not push.authorized(authorization, settings.cron_secret):
+        raise ApiError(404, "not_found", "Not Found")
+    dataset = service.load_dataset(session, settings.terpspace_term)
+    day = service.day_cache.get(session, dataset, now.date())
+    return push.run(session, day, now, settings.cron_secret, settings.public_url)

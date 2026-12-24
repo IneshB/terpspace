@@ -21,6 +21,7 @@
   --people-ink: #84310f;
   --now: #e2512b;
   --alert: #b3281e;
+  --star: #d08700;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -43,6 +44,7 @@
     --people-ink: #ffcdb3;
     --now: #ff8058;
     --alert: #ff9a8c;
+    --star: #ffc64d;
   }
 }
 
@@ -66,6 +68,7 @@
   --color-people-ink: var(--people-ink);
   --color-now: var(--now);
   --color-alert: var(--alert);
+  --color-star: var(--star);
   --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -123,4 +126,28 @@
   border-color: transparent;
   background: var(--brand);
   color: var(--brand-ink);
+}
+
+/* Leaflet builds the map's markers outside React. */
+.map-anchor {
+  display: grid;
+  place-items: center;
+}
+.map-pin {
+  min-width: 1.875rem;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  background: #0e4a3e;
+  padding: 0.25rem 0.375rem;
+  color: #fff;
+  font: 700 0.875rem/1 var(--font-sans);
+  text-align: center;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.map-pin-none {
+  background: #5c6b65;
+}
+.map-pin-on {
+  background: #b83a17;
+  transform: scale(1.25);
 }

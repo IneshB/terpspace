@@ -84,3 +84,30 @@ export function selectRooms(items: RoomAvailability[], filters: Filters): Listed
         : byLength;
   return kept.sort((a, b) => Number(isFree(b)) - Number(isFree(a)) || order(a, b));
 }
+
+export interface MapBuilding extends Building {
+  latitude: number;
+  longitude: number;
+  free: RoomAvailability[];
+}
+
+/** Buildings that can go on the map, most free rooms first, with their free rooms longest first. */
+export function groupByBuilding(buildings: Building[], items: RoomAvailability[]): MapBuilding[] {
+  const free = Map.groupBy(items.filter(isFree), (item) => item.room.building.code);
+  return buildings
+    .flatMap((b) =>
+      b.latitude === null || b.longitude === null
+        ? []
+        : [
+            {
+              ...b,
+              latitude: b.latitude,
+              longitude: b.longitude,
+              free: (free.get(b.code) ?? []).toSorted(
+                (x, y) => y.available_minutes - x.available_minutes,
+              ),
+            },
+          ],
+    )
+    .sort((a, b) => b.free.length - a.free.length || a.name.localeCompare(b.name));
+}

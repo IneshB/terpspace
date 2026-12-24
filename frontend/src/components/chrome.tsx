@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CampusClock } from "./clock";
+import { Nav } from "./nav";
 import { PresenceBar } from "./presence";
 
 function Mark() {
@@ -22,6 +23,7 @@ export function Header() {
         </Link>
         <CampusClock />
       </div>
+      <Nav />
       <PresenceBar />
     </header>
   );
@@ -45,7 +47,7 @@ export function Footer() {
     <footer className="mx-auto mt-12 max-w-5xl px-4 pb-8 text-sm text-muted">
       <div className="max-w-[75ch] space-y-2 border-t border-line pt-5">
         <p>
-          Scheduled free means no class is listed. Exams, club meetings and closures aren&apos;t
+          Scheduled free means no class is listed. Exams, closures and some bookings aren&apos;t
           included, and no clear university rule on studying in empty classrooms was found. If a
           room is locked or needed, please find another.
         </p>

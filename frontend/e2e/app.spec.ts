@@ -19,6 +19,20 @@ async function openFilters(page: Page) {
   await page.getByRole("button", { name: /^Filters/ }).click();
 }
 
+/** Tests never load map pictures from OpenStreetMap. Returns the requests that were made. */
+async function fakeTiles(page: Page) {
+  const asked: { url: string; referer: string | undefined }[] = [];
+  await page.route("https://tile.openstreetmap.org/**", async (route) => {
+    const headers = await route.request().allHeaders();
+    asked.push({ url: route.request().url(), referer: headers.referer });
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
+    });
+  });
+  return asked;
+}
+
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2027-02-03T15:30:00Z"));
 });
@@ -349,7 +363,8 @@ test("pages send security headers and break none of their own rules", async ({ p
   page.on("console", (message) => {
     if (message.type() === "error") problems.push(message.text());
   });
-  for (const path of ["/", "/rooms/TYD-0130", "/no-such-page"]) {
+  await fakeTiles(page);
+  for (const path of ["/", "/map", "/favorites", "/rooms/TYD-0130", "/no-such-page"]) {
     const headers = (await page.goto(path))!.headers();
     expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
     expect(headers["x-content-type-options"]).toBe("nosniff");
@@ -411,4 +426,170 @@ test("check-in needs a location near the building, which never leaves the browse
     JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href]),
   );
   expect(`${sent.join()} ${kept}`).not.toMatch(/38\.98|76\.94|39\.73|104\.99|accuracy|latitude/);
+});
+
+test("the map and building list show the same choice", async ({ page }) => {
+  const tiles = await fakeTiles(page);
+  await page.goto("/");
+  await expect(cards(page).first()).toBeVisible();
+  expect(tiles).toEqual([]);
+
+  await page.getByRole("link", { name: "Map" }).click();
+  await expect(page.getByRole("heading", { name: "Campus map" })).toBeVisible();
+  const pin = page.getByRole("button", { name: /^Tydings Hall: \d+ rooms? free$/ });
+  await expect(pin).toBeVisible();
+  const free = Number(await pin.innerText());
+  expect(free).toBeGreaterThan(0);
+  const row = page.getByRole("list", { name: "Buildings" }).getByRole("button", { name: /^TYD/ });
+  await expect(row).toContainText(`${free} free`);
+
+  await pin.focus();
+  await page.keyboard.press("Enter");
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  await expect(pin).toBeFocused();
+  await expect(
+    page.getByRole("list", { name: "Buildings" }).getByRole("button").first(),
+  ).toHaveText(/^TYD/);
+  await expect(page.getByText("OpenStreetMap", { exact: true })).toBeVisible();
+  await expect.poll(() => tiles.length).toBeGreaterThan(0);
+  // Only the site's address is shared, not the page or its search.
+  expect(new Set(tiles.map((t) => t.referer))).toEqual(new Set(["http://localhost:3010/"]));
+
+  await page
+    .getByRole("link", { name: /^TYD \d+/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/rooms\/TYD-/);
+});
+
+test("the map answers for another time", async ({ page }) => {
+  await fakeTiles(page);
+  await page.goto("/map?date=2027-03-16&time=10:00");
+  await expect(page.getByText("0 rooms scheduled free")).toBeVisible();
+  await page.getByRole("button", { name: /^See Mon, Mar 22/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Mar 22 at 10:00 AM");
+  await expect(page.getByText(/^[1-9]\d* rooms scheduled free$/)).toBeVisible();
+});
+
+test("favorites are kept in the browser and shown together", async ({ page }) => {
+  const sent: string[] = [];
+  page.on("request", (r) => sent.push(`${r.url()} ${r.postData() ?? ""}`));
+  await page.goto("/favorites");
+  await expect(page.getByRole("heading", { name: "No favorites yet" })).toBeVisible();
+  await page.goto("/?q=tyd 1102");
+  await page.getByRole("button", { name: "Favorite TYD 1102" }).click();
+  await expect(page).toHaveURL(/\?q=/);
+  await page.goto("/rooms/TYD-0130");
+  await page.getByRole("button", { name: "Favorite TYD 0130" }).click();
+
+  await page.getByRole("link", { name: "Favorites", exact: true }).click();
+  const list = page.getByRole("main").getByRole("listitem");
+  await expect(list).toHaveCount(2);
+  await expect(list.first()).toContainText("Scheduled free until");
+  await expect(list.last()).toContainText(/In class until|Not scheduled free again/);
+  await page.reload();
+  await expect(list).toHaveCount(2);
+  await page.getByRole("button", { name: "Favorite TYD 0130" }).click();
+  await expect(list).toHaveCount(1);
+  expect(sent.join()).not.toMatch(/push-subscription/);
+});
+
+test("notifications are asked for once, kept current and easy to stop", async ({ page }) => {
+  const calls: { method: string; body: { rooms?: string[]; endpoint: string } }[] = [];
+  await page.route("**/api/v1/push-subscription", async (route) => {
+    if (route.request().method() !== "OPTIONS") {
+      calls.push({ method: route.request().method(), body: route.request().postDataJSON() });
+    }
+    await route.fulfill({
+      status: 204,
+      headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "PUT, DELETE",
+        "access-control-allow-headers": "content-type",
+      },
+    });
+  });
+  // A test browser has no push service, so stand in for it.
+  await page.addInitScript(() => {
+    const store = window.sessionStorage;
+    const endpoint = "https://web.push.apple.com/test";
+    const subscription = {
+      endpoint,
+      toJSON: () => ({ endpoint, keys: { p256dh: "p", auth: "a" } }),
+      unsubscribe: async () => (store.removeItem("sub"), true),
+    };
+    Object.defineProperty(Notification, "permission", {
+      get: () => store.getItem("permission") ?? "default",
+    });
+    Notification.requestPermission = async () => {
+      store.setItem("permission", "granted");
+      return "granted";
+    };
+    PushManager.prototype.getSubscription = async () =>
+      (store.getItem("sub") ? subscription : null) as unknown as PushSubscription;
+    PushManager.prototype.subscribe = async () => {
+      store.setItem("sub", "1");
+      return subscription as unknown as PushSubscription;
+    };
+    localStorage.setItem("terpspace.favorites", '["TYD-1102"]');
+  });
+  await page.goto("/favorites");
+  expect(await page.evaluate(() => Notification.permission)).toBe("default");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await expect(page.getByRole("heading", { name: "Notifications are on" })).toBeVisible();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ method: "PUT", body: { rooms: ["TYD-1102"] } });
+
+  await page.goto("/rooms/TYD-0130");
+  await page.getByRole("button", { name: "Favorite TYD 0130" }).click();
+  await expect.poll(() => calls.at(-1)?.body.rooms).toEqual(["TYD-1102", "TYD-0130"]);
+
+  await page.goto("/favorites");
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
+  expect(calls.at(-1)?.method).toBe("DELETE");
+});
+
+test("iPhones are told to add the app before turning on notifications", async ({ browser }) => {
+  const context = await browser.newContext({ userAgent: devices["iPhone 15"].userAgent });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    // Safari has no push support outside the home screen app.
+    Reflect.deleteProperty(window, "PushManager");
+  });
+  await page.goto("/favorites");
+  await expect(
+    page.getByText(/Add TerpSpace to your home screen, open it from there/),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on" })).toHaveCount(0);
+  await page.goto("/");
+  await expect(
+    page.getByText(/you can turn on notifications for your favorite rooms/),
+  ).toBeVisible();
+  await context.close();
+});
+
+test("the service worker shows alerts, opens only this site and saves nothing", async ({
+  page,
+}) => {
+  const source = await (await page.request.get("/sw.js")).text();
+  const handlers: Record<string, (event: unknown) => void> = {};
+  const shown: unknown[] = [];
+  const opened: string[] = [];
+  const self = {
+    addEventListener: (name: string, handler: () => void) => (handlers[name] = handler),
+    location: { origin: "https://site.test" },
+    registration: { showNotification: async (title: string) => shown.push(title) },
+    clients: { openWindow: async (url: string) => opened.push(url) },
+  };
+  new Function("self", source)(self);
+  const waitUntil = () => {};
+  handlers.push({ waitUntil, data: { json: () => ({ title: "T" }) } });
+  handlers.push({ waitUntil, data: null });
+  expect(shown).toEqual(["T", "A favorite room may be free"]);
+  for (const url of ["/rooms/X", "https://evil.example/", "javascript:alert(1)"]) {
+    handlers.notificationclick({ waitUntil, notification: { close() {}, data: { url } } });
+  }
+  expect(opened).toEqual(["https://site.test/rooms/X", "https://site.test", "https://site.test"]);
+  expect(source).not.toMatch(/addEventListener\("fetch"|caches/);
 });

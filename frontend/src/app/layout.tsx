@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo } from "next/font/google";
 import { Footer, Header } from "@/components/chrome";
+import { PushSync } from "@/components/favorites";
 import { PresenceProvider } from "@/components/presence";
 import "./globals.css";
 
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Header />
           <main id="main">{children}</main>
         </PresenceProvider>
+        <PushSync />
         <Footer />
       </body>
     </html>

@@ -29,6 +29,7 @@ export default defineConfig({
           "postgresql+psycopg://terpspace:terpspace@localhost:5432/terpspace_e2e",
         TERPSPACE_CORS_ORIGINS: WEB,
         TERPSPACE_FIXED_NOW: "2027-02-03T10:30",
+        CRON_SECRET: "browser-tests-only-not-a-real-secret",
       },
     },
     {

@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     terpspace_stale_after_hours: int = 48
     terpspace_fixed_now: datetime | None = None
     vercel: bool = False
+    # Turns on notifications. Vercel sends it with each scheduled run, and the push signing key is
+    # derived from it, so one long random value is all there is to set.
+    cron_secret: str = ""
+    public_url: str = "https://terpspace-two.vercel.app"
 
     @field_validator("terpspace_fixed_now", mode="before")
     @classmethod
