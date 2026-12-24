@@ -4,6 +4,10 @@ updates:
     directory: /frontend
     schedule: { interval: monthly }
     groups: { frontend: { patterns: ["*"] } }
+    ignore:
+      # eslint-config-next 16 doesn't support TypeScript 7.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: uv
     directory: /backend
     schedule: { interval: monthly }

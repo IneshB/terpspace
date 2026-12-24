@@ -131,7 +131,7 @@ export function RoomView({ roomId }: { roomId: string }) {
         <Notices items={meta.warnings.filter((w) => w.code !== "special_date")} />
       </div>
 
-      <div className="mt-6 grid items-start gap-4 lg:grid-cols-[3fr_2fr]">
+      <div className="mt-6 grid items-start gap-4 grid-cols-[minmax(0,1fr)] lg:grid-cols-[3fr_2fr]">
         <Panel title={date ? `Schedule for ${formatDay(date)}` : "Schedule"}>
           {date && (
             <div className="mb-3 flex flex-wrap items-center gap-2">

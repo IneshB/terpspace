@@ -32,13 +32,15 @@ test("shows rooms right away, with their limits explained", async ({ page }) => 
 test("never scrolls sideways", async ({ page }) => {
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ["/", "/rooms/ESJ-2208"]) {
+    for (const [path, lastToLoad] of [
+      ["/", /^\d+ rooms scheduled free$/],
+      ["/rooms/ESJ-2208", "Now, 10:30 AM"],
+    ] as const) {
       await page.goto(path);
-      await expect(page.getByText(/scheduled free/i).first()).toBeVisible();
-      const extra = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-      expect(extra, `${path} at ${width}px`).toBeLessThanOrEqual(0);
+      await expect(page.getByText(lastToLoad)).toBeVisible();
+      // Phones widen innerWidth to fit overflowing content, so compare with the width set above.
+      const content = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(content, `${path} at ${width}px`).toBeLessThanOrEqual(width);
     }
   }
 });

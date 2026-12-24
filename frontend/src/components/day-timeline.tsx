@@ -35,17 +35,24 @@ export function DayTimeline({ timeline, now }: { timeline: Timeline; now: string
         const current = elapsed >= 0 && elapsed < minutes;
         const quiet = segment.status === "outside_hours";
         return (
-          <li key={segment.start} className="grid grid-cols-[4.75rem_1fr] gap-2">
+          <li key={segment.start} className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-2">
             <span className="pt-1 text-right text-sm text-muted">{formatTime(segment.start)}</span>
             <div
               className={`relative rounded-md px-3 py-1.5 ${LOOKS[segment.status]}`}
               style={{ minHeight: quiet ? undefined : `${Math.min(9, 2.25 + minutes / 60)}rem` }}
             >
-              <div className={current ? "pr-24" : ""}>
-                <p className={quiet ? "text-sm" : "font-semibold"}>{LABELS[segment.status]}</p>
-                <p className="text-sm">
-                  Until {formatTime(segment.end)} ({formatDuration(minutes)})
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                <div>
+                  <p className={quiet ? "text-sm" : "font-semibold"}>{LABELS[segment.status]}</p>
+                  <p className="text-sm">
+                    Until {formatTime(segment.end)} ({formatDuration(minutes)})
+                  </p>
+                </div>
+                {current && (
+                  <span className="rounded bg-[#b3121d] px-1.5 py-0.5 text-xs font-semibold text-white">
+                    Now, {formatTime(now)}
+                  </span>
+                )}
               </div>
               {classesIn(segment, timeline.classes).map((c) => (
                 <p
@@ -58,16 +65,11 @@ export function DayTimeline({ timeline, now }: { timeline: Timeline; now: string
                 </p>
               ))}
               {current && (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="absolute -left-1.5 h-1 w-4 rounded-full bg-[#e0303b] ring-2 ring-panel"
-                    style={{ top: `${(elapsed / minutes) * 100}%` }}
-                  />
-                  <span className="absolute top-1.5 right-1.5 rounded bg-[#b3121d] px-1.5 py-0.5 text-xs font-semibold text-white">
-                    Now, {formatTime(now)}
-                  </span>
-                </>
+                <span
+                  aria-hidden="true"
+                  className="absolute -left-1.5 h-1 w-4 rounded-full bg-[#e0303b] ring-2 ring-panel"
+                  style={{ top: `${(elapsed / minutes) * 100}%` }}
+                />
               )}
             </div>
           </li>
