@@ -8,6 +8,9 @@ updates:
       # eslint-config-next 16 doesn't support TypeScript 7.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # Matches the Node.js version in use, 22.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: uv
     directory: /backend
     schedule: { interval: monthly }
