@@ -92,3 +92,10 @@ leaving existing data in place, if the section count doesn't match `X-Total-Coun
 
 Final exams, club meetings, reserved events, maintenance and temporary closures aren't in any of
 these sources.
+
+## Check against Testudo
+
+On 24 December 2026, 20 listed rooms (six chosen, 14 random) were compared with Testudo's Schedule
+of Classes pages for the 214 courses that use them. All 868 weekly slots matched on section, room,
+day and time. The check covers courses already linked to those rooms, so it would not find a course
+missing from umd.io altogether.

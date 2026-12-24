@@ -1,29 +1,178 @@
 # TerpSpace
 
-TerpSpace helps University of Maryland, College Park students find classrooms that are
-scheduled to be free, now or at a future time, using published class schedules.
+TerpSpace helps University of Maryland, College Park students find classrooms that are scheduled
+to be free, now or at a time they choose.
 
-It is an independent student project. It is not affiliated with or endorsed by the
-University of Maryland. "Scheduled free" means no class is listed; it does not mean a room
-is empty, unlocked or open to you.
+Published class schedules are turned into a timeline for each room, then checked against the
+academic calendar and published classroom hours. The site always says "scheduled free", because a
+gap in the timetable doesn't mean a room is empty, unlocked or open to you.
 
-**Status:** early development, targeting Spring 2027.
+This is an independent student project. It is not affiliated with or endorsed by the University of
+Maryland.
 
-## Layout
+**Status:** the MVP runs locally on real Spring 2027 data. It is not deployed yet.
 
-- `frontend/`: Next.js app
-- `backend/`: FastAPI service, schedule ingestion and the availability engine
-- `docs/`: data source notes and deployment guide
-- `scripts/`: repository helpers
+## Screenshots
 
-## Run locally
+Real Spring 2027 schedule data, with the clock set to Wednesday, February 3, 2027.
+
+| Find a room | Room page |
+|---|---|
+| ![Room list on a phone](docs/images/home-phone.png) | ![Room timeline on a phone](docs/images/room-phone.png) |
+
+![Room list on a computer](docs/images/home-desktop.png)
+
+## Features
+
+- Rooms scheduled free now, longest first, with search and filters for building and length
+- The same search for any date and time in the term
+- A page per room with its day timeline, weekly classes and access hours
+- Distance sorting that keeps your location in the browser
+- Clear answers for spring break, finals, weekends and dates outside the term, instead of guesses
+- Notices when data is old, incomplete or demo data
+
+## How it works
+
+```mermaid
+flowchart LR
+  umdio[umd.io API<br/>sections, rooms, buildings] --> ingest
+  registrar[UMD registrar<br/>half-semester dates] --> ingest
+  curated[Curated files<br/>calendar, hours, codes] --> ingest
+  ingest[Ingestion<br/>validate, normalize, upsert] --> db[(PostgreSQL)]
+  db --> engine[Availability engine]
+  engine --> api[FastAPI]
+  api --> web[Next.js site]
+  jupiterp[Jupiterp API] -. cross-check .-> db
+```
+
+- **Ingestion** fetches and checks everything before writing, in one transaction. Partial, empty or
+  sharply smaller responses are rejected and the previous schedule stays.
+- **The engine** (`backend/app/availability/engine.py`) is pure functions. It splits a day into
+  half-open segments, so the timeline and the "free now" answer always agree.
+- **The API** caches each computed day until the next import and never calls upstream sources.
+
+| Part | Built with |
+|---|---|
+| Frontend | Next.js, React, TypeScript, Tailwind CSS, Lucide |
+| Backend | Python 3.12, FastAPI, Pydantic, SQLAlchemy, Alembic |
+| Database | PostgreSQL 16 |
+| Tests | Pytest, Vitest, Playwright, axe |
+
+## Run it locally
+
+You need [uv](https://docs.astral.sh/uv/), Node.js 22 and PostgreSQL 16. Docker is the easiest way
+to get PostgreSQL:
 
 ```bash
 docker compose up -d db
-cd backend && uv sync && uv run uvicorn app.main:app --reload   # http://localhost:8000/docs
-cd frontend && npm ci && npm run dev                            # http://localhost:3000
 ```
+
+Without Docker, create a `terpspace` role and database yourself, and set `DATABASE_URL` in `.env`
+(see `.env.example`).
+
+```bash
+cd backend
+uv sync
+uv run alembic upgrade head
+uv run python -m app.cli seed-demo      # or: ingest, for the full live schedule
+uv run uvicorn app.main:app --reload    # API docs at http://localhost:8000/docs
+```
+
+```bash
+cd frontend
+npm ci
+npm run dev                             # http://localhost:3000
+```
+
+Before the term starts, "now" has no classes to check. Pick a date from January 27, 2027, or set
+`TERPSPACE_FIXED_NOW=2027-02-03T10:30` in `.env` to pin the API's clock during development.
+
+### Demo mode
+
+`seed-demo` loads a saved excerpt of real data for six buildings. It needs no network or API keys,
+and the site labels it as demo data. It refuses to overwrite a live schedule.
+
+### Commands
+
+Run these in `backend/`:
+
+| Command | What it does |
+|---|---|
+| `uv run python -m app.cli ingest` | Refresh from umd.io. Safe to repeat. |
+| `uv run python -m app.cli seed-demo` | Load demo data |
+| `uv run python -m app.cli crosscheck` | Compare stored meetings with Jupiterp |
+| `uv run python -m scripts.build_demo_fixture` | Rebuild the demo file from live data |
+
+### Configuration
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `DATABASE_URL` | API, ingestion | PostgreSQL connection string |
+| `TERPSPACE_TERM` | API, ingestion | Semester, `202701` for Spring 2027 |
+| `TERPSPACE_CORS_ORIGINS` | API | Allowed website addresses, comma-separated |
+| `TERPSPACE_STALE_AFTER_HOURS` | API | When to show the old-data notice |
+| `TERPSPACE_FIXED_NOW` | API | Development only: pin the clock |
+| `NEXT_PUBLIC_API_BASE_URL` | Frontend | API address. Put it in `frontend/.env.local`. |
+
+The live sources need no API keys. umd.io is the schedule provider; another can be added by
+implementing `ScheduleProvider` in `backend/app/providers/base.py`.
+
+## Tests
+
+```bash
+cd backend && uv run ruff check . && uv run pytest
+cd frontend && npm run lint && npm run typecheck && npm test
+cd frontend && npx playwright install chromium && npm run e2e
+```
+
+Tests use saved data and make no outside calls. Backend tests erase `terpspace_test`, and browser
+tests use `terpspace_e2e`. Docker Compose creates both.
+
+## Data quality
+
+Checked on December 24, 2026. Details are in [docs/data-sources.md](docs/data-sources.md).
+
+- All 7,693 Spring 2027 sections were imported, giving 562 listed rooms.
+- 20 rooms were compared with Testudo's own pages: all 868 weekly class slots matched.
+- All 6,258 sections that also have rooms in Jupiterp matched.
+
+This shows the import is faithful to the published schedule. It doesn't show whether rooms are
+empty in practice.
+
+## Known limitations
+
+- Exams, club meetings, reserved events, maintenance and closures aren't in the data.
+- 291 class meetings had no room assigned yet, so results will change before the term.
+- Hours are published for ESJ and Cambridge Community Center. Every other building uses the
+  general classroom hours, labelled as unconfirmed.
+- Which rooms are general purpose classrooms isn't public, so some listed rooms may belong to a
+  department and be locked.
+- Seats and room features are shown as unknown.
+- Weather closures aren't detected.
+- Phone layouts are tested in emulated Chromium, not on real devices or Safari.
+
+## Privacy and responsible use
+
+- No accounts, tracking or analytics. Location is optional and never leaves the browser.
+- Instructor names and enrolment numbers are not stored.
+- No clear university rule was found on studying in empty classrooms. The site says this is
+  unverified. Don't enter locked rooms, and leave if a class or staff need the space.
+
+## Deployment
+
+See [docs/deployment.md](docs/deployment.md) for hosting, the database and the daily refresh.
+
+## Roadmap
+
+Not built yet:
+
+- **Version 2:** campus map, student room reports with expiry, favourites, room amenities and
+  notifications.
+- **Final exams:** import the published exam schedule so finals week can be answered.
+- **Reliability estimates:** only after enough reports exist to test them offline. Until then no
+  probability is shown.
+- **Usage analytics:** aggregate only.
 
 ## License
 
-MIT
+[MIT](LICENSE)

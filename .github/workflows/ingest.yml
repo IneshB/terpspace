@@ -1,0 +1,52 @@
+name: Refresh schedule
+
+on:
+  schedule:
+    # Daily at 09:23 UTC, early morning on campus.
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      allow_shrink:
+        description: Accept a refresh with far fewer meetings than last time
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-schedule
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TERPSPACE_TERM: ${{ vars.TERPSPACE_TERM || '202701' }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - id: check
+        working-directory: .
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::Skipped: the DATABASE_URL repository secret is not set. See docs/deployment.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.ready == 'true'
+        uses: astral-sh/setup-uv@v6
+      - if: steps.check.outputs.ready == 'true'
+        run: uv sync --locked --no-dev
+      - if: steps.check.outputs.ready == 'true'
+        run: uv run --no-dev alembic upgrade head
+      - if: steps.check.outputs.ready == 'true'
+        env:
+          SHRINK: ${{ inputs.allow_shrink && '--allow-shrink' || '' }}
+        run: uv run --no-dev python -m app.cli ingest $SHRINK
