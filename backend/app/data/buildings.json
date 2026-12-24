@@ -1,0 +1,36 @@
+{
+  "aliases": {
+    "ATL": {
+      "map_id": "224",
+      "name": "Atlantic Building",
+      "evidence": "UMD Facilities Management lists building 224 as Atlantic Building; umd.io still carries its former name, Computer and Space Sciences."
+    },
+    "IRB": {
+      "map_id": "432",
+      "name": "Brendan Iribe Center",
+      "evidence": "UMD TerpNav lists building 432 as Iribe Center (IRB)."
+    },
+    "TMH": {
+      "map_id": "433",
+      "name": "Thurgood Marshall Hall",
+      "evidence": "The School of Public Policy gives Thurgood Marshall Hall as its address; umd.io lists building 433 as School of Public Policy."
+    },
+    "IDEA": {
+      "map_id": "228",
+      "name": "E.A. Fernandez IDEA Factory",
+      "evidence": "umd.io building name matches the code."
+    },
+    "IPT": {
+      "map_id": "085",
+      "name": "Institute for Physical Science and Technology",
+      "evidence": "umd.io repeats IPT for building 086, which is the storage building."
+    }
+  },
+  "holds": {
+    "ANA": "residence_hall",
+    "QAN": "residence_hall",
+    "DC": "off_campus",
+    "BLD3": "off_campus",
+    "BLD4": "off_campus"
+  }
+}

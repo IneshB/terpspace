@@ -1,0 +1,13 @@
+{
+  "202701": {
+    "name": "Spring 2027",
+    "starts_on": "2027-01-27",
+    "ends_on": "2027-05-11",
+    "source_url": "https://provost.umd.edu/calendar",
+    "exceptions": [
+      {"kind": "break", "name": "Spring break", "starts_on": "2027-03-14", "ends_on": "2027-03-21"},
+      {"kind": "reading_day", "name": "Reading Day", "starts_on": "2027-05-12", "ends_on": "2027-05-12"},
+      {"kind": "finals", "name": "Final exams", "starts_on": "2027-05-13", "ends_on": "2027-05-20"}
+    ]
+  }
+}

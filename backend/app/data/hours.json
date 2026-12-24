@@ -1,0 +1,22 @@
+{
+  "default": {
+    "weekday": ["07:00", "22:00"],
+    "weekend": null,
+    "confidence": "general",
+    "source_url": "https://registrar.umd.edu/sites/default/files/2025-03/event-reservations-in-GPCs-guidelines.pdf"
+  },
+  "buildings": {
+    "CCC": {
+      "weekday": ["07:00", "16:00"],
+      "weekend": null,
+      "confidence": "building",
+      "source_url": "https://registrar.umd.edu/sites/default/files/2025-03/event-reservations-in-GPCs-guidelines.pdf"
+    },
+    "ESJ": {
+      "weekday": ["07:00", "22:00"],
+      "weekend": null,
+      "confidence": "building",
+      "source_url": "https://provost.umd.edu/resources/esj"
+    }
+  }
+}
