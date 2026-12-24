@@ -2,7 +2,8 @@ from datetime import UTC, datetime, time
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select, update
+from sqlalchemy import event, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.availability import service
@@ -260,12 +261,12 @@ def test_no_import_is_an_error_not_an_empty_list(engine):
     api = use(engine)
     assert error(api.get("/api/v1/free-now")) == (503, "schedule_unavailable")
     assert error(api.get("/api/v1/buildings")) == (503, "schedule_unavailable")
-    assert api.get("/health").status_code == 200
+    assert api.get("/api/health").status_code == 200
 
 
 def test_database_failure_is_reported():
     api = use(make_engine("postgresql+psycopg://nobody:hidden@localhost:1/none"))
-    for path in ("/api/v1/free-now", "/health"):
+    for path in ("/api/v1/free-now", "/api/health"):
         response = api.get(path)
         assert error(response) == (503, "database_unavailable")
         assert "hidden" not in response.text
@@ -287,3 +288,14 @@ def test_old_live_data_is_flagged_as_stale(engine):
         assert body["meta"]["data"]["is_stale"] is stale
         assert ("stale_data" in codes(body)) is stale
         assert body["total"] > 0
+
+
+def test_statements_time_out_in_every_transaction(demo_engine):
+    engine = make_engine(demo_engine.url.render_as_string(False), statement_timeout_ms=100)
+    with Session(engine) as session:
+        for _ in range(2):
+            assert session.scalar(text("SHOW statement_timeout")) == "100ms"
+            with pytest.raises(OperationalError, match="statement timeout"):
+                session.execute(text("SELECT pg_sleep(1)"))
+            session.rollback()
+    engine.dispose()

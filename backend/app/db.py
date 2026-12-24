@@ -1,24 +1,32 @@
 from collections.abc import Iterator
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Connection, Engine, create_engine, event
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 
 
 def make_engine(url: str, statement_timeout_ms: int = 30_000) -> Engine:
-    return create_engine(
+    engine = create_engine(
         url,
         pool_pre_ping=True,
         pool_size=5,
         max_overflow=5,
         pool_timeout=5,
-        connect_args={
-            "connect_timeout": 5,
-            "options": f"-c statement_timeout={statement_timeout_ms}",
-        },
+        # Drop connections a serverless database or pooler has probably closed already.
+        pool_recycle=300,
+        # Prepared statements belong to one server connection, which a pooler doesn't promise.
+        connect_args={"connect_timeout": 5, "prepare_threshold": None},
     )
+
+    # Set per transaction: transaction poolers refuse it as a connection option, and a plain SET
+    # would leak to whoever gets the server connection next.
+    @event.listens_for(engine, "begin")
+    def limit_statements(connection: Connection) -> None:
+        connection.exec_driver_sql(f"SET LOCAL statement_timeout = {int(statement_timeout_ms)}")
+
+    return engine
 
 
 @lru_cache

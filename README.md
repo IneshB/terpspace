@@ -111,7 +111,7 @@ cd backend
 uv sync
 uv run alembic upgrade head
 uv run python -m app.cli seed-demo      # or: ingest, for the full live schedule
-uv run uvicorn app.main:app --reload    # API docs at http://localhost:8000/docs
+uv run uvicorn app.main:app --reload    # API docs at http://localhost:8000/api/docs
 ```
 
 ```bash
@@ -148,7 +148,7 @@ Run these in `backend/`:
 | `TERPSPACE_CORS_ORIGINS` | API | Allowed website addresses, comma-separated |
 | `TERPSPACE_STALE_AFTER_HOURS` | API | When to show the old-data notice |
 | `TERPSPACE_FIXED_NOW` | API | Development only: pin the clock |
-| `NEXT_PUBLIC_API_BASE_URL` | Frontend | API address. Put it in `frontend/.env.local`. |
+| `NEXT_PUBLIC_API_BASE_URL` | Frontend | API address, if it isn't `localhost:8000` in development or the website's own address in production |
 
 The live sources need no API keys. umd.io is the schedule provider; another can be added by
 implementing `ScheduleProvider` in `backend/app/providers/base.py`.
@@ -201,7 +201,8 @@ empty in practice.
 
 ## Deployment
 
-See [docs/deployment.md](docs/deployment.md) for hosting, the database and the daily refresh.
+TerpSpace is set up to run as one Vercel project with a Neon database, on free plans. Follow
+[docs/deployment.md](docs/deployment.md) step by step.
 
 ## Roadmap
 

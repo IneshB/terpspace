@@ -4,6 +4,10 @@ on:
   schedule:
     # Daily at 09:23 UTC, early morning on campus.
     - cron: "23 9 * * *"
+  # Applies new migrations soon after they reach main.
+  push:
+    branches: [main]
+    paths: ["backend/migrations/**"]
   workflow_dispatch:
     inputs:
       allow_shrink:

@@ -16,6 +16,10 @@ log = logging.getLogger("terpspace.request")
 app = FastAPI(
     title="TerpSpace API",
     version="0.1.0",
+    # Everything sits under /api/ so the website and API can share one address.
+    docs_url="/api/docs",
+    redoc_url=None,
+    openapi_url="/api/openapi.json",
     description="Classrooms at the University of Maryland, College Park that are scheduled to be "
     "free. Independent student project, not affiliated with the university. A free interval means "
     "no class is listed; it does not mean the room is empty, unlocked or open to you.",
@@ -46,7 +50,7 @@ async def log_request(request: Request, call_next):
     return response
 
 
-@app.get("/health")
+@app.get("/api/health")
 def health(session: SessionDep) -> dict[str, str]:
     """Healthy means the database answers. See /api/v1/metadata for data freshness."""
     session.execute(text("SELECT 1"))

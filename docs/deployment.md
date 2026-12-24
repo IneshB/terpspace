@@ -1,77 +1,108 @@
 # Deployment
 
-Nothing is deployed yet. These steps need accounts that only the repository owner can create.
-Check each provider's current free-tier limits first.
+TerpSpace runs as one Vercel project with a Neon database, both on free plans. `vercel.json` defines
+two [services](https://vercel.com/docs/services) (in beta on Vercel): the website from `frontend/`
+and the API from `backend/`. They share one address, and everything under `/api/` goes to the API.
 
-You need four things: a PostgreSQL database, a host for the API, a host for the website, and one
-GitHub secret for the daily refresh.
+Nothing is deployed yet. The steps below work in a phone browser. Button names were taken from
+Vercel's and Neon's docs in December 2026 and may differ slightly.
 
-## 1. Database (Neon or Supabase)
+## 1. Import the repository into Vercel
 
-1. Create a PostgreSQL 16 or newer project in a US East region.
-2. Copy its connection string. If a direct and a pooled string are offered, use the direct one, or
-   the session pooler on IPv4-only hosts. Transaction pooling isn't tested here.
-3. Create the tables and load the schedule from your machine:
+1. Sign up at [vercel.com](https://vercel.com/signup) with GitHub, on the Hobby plan.
+2. Open [vercel.com/new](https://vercel.com/new) and import `terpspace`. If it isn't listed, allow
+   Vercel to access the repository on GitHub.
+3. Leave the root directory as the top of the repository. Don't change any build setting, and don't
+   add any variables: `vercel.json` sets them.
+4. Tap **Deploy**. The site opens but says the schedule can't be loaded, because there is no
+   database yet.
 
-   ```bash
-   cd backend
-   export DATABASE_URL='<connection string>'
-   uv run alembic upgrade head
-   uv run python -m app.cli ingest
-   ```
+## 2. Add the database
 
-`postgres://` and `postgresql://` strings both work. Keep `sslmode=require` if it is included.
+1. Open the [Neon page on the Vercel Marketplace](https://vercel.com/marketplace/neon), tap
+   **Install** and choose **Create New Neon Account**.
+2. Choose the region in Ohio (Cleveland, `cle1`, AWS `us-east-2`), next to where the API runs.
+   Turn **Auth** off and choose the **Free** plan.
+3. Tap **Create**. Keep the normal password credentials, not OIDC tokens.
+4. Connect it to the `terpspace` project. Tick **Production** only, and leave **Connection Name**
+   empty.
 
-## 2. API (any host that runs a container, such as Render, Railway or Fly.io)
+This adds `DATABASE_URL` to the project by itself. It is Neon's pooled string, which is the right
+one for the API. Leaving out Preview keeps test deployments of other branches, such as Dependabot's,
+away from the real database. Their pages load without room data.
 
-Deploy `backend/` with its `Dockerfile`. The container listens on `$PORT`, or 8000.
+## 3. Give GitHub the database address
 
-| Variable | Value |
-|---|---|
-| `DATABASE_URL` | The connection string (secret) |
-| `TERPSPACE_CORS_ORIGINS` | The website's address, such as `https://terpspace.example` |
-| `TERPSPACE_TERM` | `202701` |
+The `Refresh schedule` workflow creates the tables and loads the schedule. It needs the **direct**
+string, because Neon advises against running migrations through its pooler.
 
-Set the health check path to `/health`. Don't set `TERPSPACE_FIXED_NOW`: it freezes the clock.
+1. In Vercel, open **Storage**, the database, then **Open in Neon**.
+2. Tap **Connect**, turn **Connection pooling** off, and copy the string. Its host must not
+   contain `-pooler`.
+3. In the GitHub repository, open **Settings, Secrets and variables, Actions** and tap
+   **New repository secret**. Name it `DATABASE_URL` and paste the string.
 
-## 3. Website (Vercel)
+The string contains the database password. Paste it only into GitHub's secret form.
 
-1. Import the GitHub repository and set the root directory to `frontend`.
-2. Set `NEXT_PUBLIC_API_BASE_URL` to the API's public address. It is built into the site, so
-   redeploy after changing it.
-3. Add the final website address to `TERPSPACE_CORS_ORIGINS` on the API.
+## 4. Load the schedule and redeploy
 
-## 4. Daily refresh (GitHub Actions)
-
-In the repository, open **Settings, Secrets and variables, Actions**.
-
-- Secret `DATABASE_URL` (required): the connection string.
-- Variable `TERPSPACE_TERM` (optional): defaults to `202701`.
-
-After an update that adds a migration, run `uv run alembic upgrade head` against the database before
-deploying the API. The refresh workflow also does this each time it runs.
-
-`Refresh schedule` runs daily at 09:23 UTC, and can be started from the Actions tab. To change the
-time, edit the cron line in `.github/workflows/ingest.yml`. Without the secret it skips and leaves
-a warning.
-
-A failed refresh keeps the existing schedule and fails the workflow. GitHub emails the person who
-last edited the schedule if their Actions notifications are on. GitHub also pauses scheduled
-workflows in public repositories after 60 days without activity. The site shows a notice once
-data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by default).
+1. On GitHub, open **Actions, Refresh schedule, Run workflow**. Wait for the green tick.
+2. In Vercel, open **Deployments**, then the menu on the newest one, and tap **Redeploy**. A new
+   variable only reaches deployments made after it was added.
 
 ## 5. Check it
 
-- `<api>/health` returns `{"status":"ok"}`.
-- `<api>/api/v1/metadata` shows `is_demo: false`, `is_stale: false` and a recent `data_as_of`.
-- The website lists rooms for a class day, for example `/?date=2027-02-03&time=10:30`.
-- The website works on a real phone. Add it to the home screen on an iPhone and an Android phone,
-  then check the icon, the status bar colour, that no browser bars show, and that reopening it later
-  loads a fresh list.
+Use the address under **Domains** in the Vercel project. Other generated addresses ask visitors to log
+in to Vercel.
+
+- `/api/health` returns `{"status":"ok"}`.
+- `/api/v1/metadata` shows `"is_demo": false` and `"is_stale": false`.
+- `/?date=2027-02-03&time=10:30` lists rooms. Before January 27, 2027 the home page has no classes
+  to check for "now" and offers the first class day instead.
+- Add the site to the home screen on an iPhone and an Android phone. Check the icon, the status bar
+  colour, that no browser bars show, and that reopening it later loads a fresh list.
+- Check-ins only work while a room is scheduled free, so try one once classes start.
+
+## What runs by itself
+
+- **Deployments:** every push to `main` goes live.
+- **The daily refresh** runs at 09:23 UTC. A failed refresh keeps the existing schedule and fails the
+  workflow. Without the secret it skips and leaves a warning.
+- **Migrations:** the refresh also runs when a push to `main` changes `backend/migrations/`. The new
+  API can be live a minute or two before it finishes.
+
+GitHub pauses scheduled workflows in public repositories after 60 days without activity. The site
+shows a notice once data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by default).
+
+## Free plan limits to watch
+
+- **Database hours.** Neon's free plan has 100 compute hours a month, about 400 hours at the
+  smallest size. The database sleeps after 5 minutes without queries, but any open TerpSpace page
+  checks student counts every 30 seconds and keeps it awake. Steady use all day, every day could
+  run out before the month ends. Check usage under **Storage** in Vercel, or slow the checks with
+  `REFRESH_MS` in `frontend/src/components/presence.tsx`.
+- **Region.** The Hobby plan allows one function region. `vercel.json` uses `cle1`. If the database
+  is somewhere else, change `regions` to match.
+
+## Settings
+
+| Variable | Where | Value |
+|---|---|---|
+| `DATABASE_URL` | Vercel | Added by the Neon integration (pooled) |
+| `DATABASE_URL` | GitHub Actions secret | The direct string |
+| `TERPSPACE_TERM` | Vercel, and a GitHub Actions variable | Optional, defaults to `202701` |
+
+Don't set `TERPSPACE_FIXED_NOW`: it freezes the clock.
+
+## Hosting somewhere else
+
+`backend/Dockerfile` runs the API on any container host. Building the image hasn't been tested. If
+the API and website have different addresses, set `NEXT_PUBLIC_API_BASE_URL` for the website build
+and `TERPSPACE_CORS_ORIGINS` on the API.
 
 ## New term
 
 1. Add the term's dates and exceptions to `backend/app/data/calendar.json` from the
    [Provost calendar](https://provost.umd.edu/calendar).
 2. Recheck `backend/app/data/hours.json` against its source pages.
-3. Change `TERPSPACE_TERM` on the API and in GitHub, then run the refresh.
+3. Set `TERPSPACE_TERM` in Vercel and GitHub, run the refresh, then redeploy.
