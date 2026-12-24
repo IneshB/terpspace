@@ -161,3 +161,22 @@ class Timeline(BaseModel):
     date: date
     segments: list[TimelineSegment]
     classes: list[ScheduledClass]
+
+
+class CheckInRequest(BaseModel):
+    room_id: str = Field(max_length=40)
+
+
+class MyCheckIn(BaseModel):
+    room_id: str
+    room_name: str
+    expires_at: datetime
+
+
+class Presence(BaseModel):
+    queried_at: datetime
+    counts: dict[str, int] = Field(
+        description="Self-reported check-ins by room id. A missing room has none, which doesn't "
+        "mean it is empty."
+    )
+    mine: MyCheckIn | None = Field(description="The caller's own check-in.")

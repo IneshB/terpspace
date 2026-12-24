@@ -188,3 +188,18 @@ class IngestionRun(Base):
     data_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     stats: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class CheckIn(Base):
+    """One row per visitor, so nobody can be in two rooms. Holds no name, account or address."""
+
+    __tablename__ = "check_ins"
+    __table_args__ = (
+        CheckConstraint("expires_at > checked_in_at", name="check_in_times"),
+        Index("ix_check_ins_expires_at", "expires_at"),
+    )
+
+    visitor_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"))
+    checked_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

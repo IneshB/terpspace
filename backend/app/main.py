@@ -23,7 +23,12 @@ app = FastAPI(
 errors.install(app)
 app.include_router(router)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
-app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origins, allow_methods=["GET"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().cors_origins,
+    allow_methods=["GET", "PUT", "DELETE"],
+    allow_headers=["X-Visitor-Id"],
+)
 
 
 @app.middleware("http")

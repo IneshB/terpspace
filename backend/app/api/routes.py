@@ -2,10 +2,11 @@ from datetime import date, datetime, time
 from itertools import groupby
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import presence
 from app.api import schemas as s
 from app.api.errors import ApiError
 from app.availability import service
@@ -35,6 +36,10 @@ def get_dataset(session: SessionDep, settings: SettingsDep) -> Dataset:
 
 NowDep = Annotated[datetime, Depends(campus_now)]
 DatasetDep = Annotated[Dataset, Depends(get_dataset)]
+# A header, not a query parameter, so it stays out of logs and other sites can't send it.
+VISITOR = {"pattern": r"^[0-9a-f]{32}$", "description": "Random ID kept by the browser"}
+VisitorDep = Annotated[str, Header(alias="X-Visitor-Id", **VISITOR)]
+OptionalVisitorDep = Annotated[str | None, Header(alias="X-Visitor-Id", **VISITOR)]
 
 
 def check_date(day: date) -> None:
@@ -434,3 +439,51 @@ def room_timeline(
         segments=[s.TimelineSegment(**vars(x)) for x in found.segments],
         classes=classes,
     )
+
+
+def _presence(
+    session: Session, now: datetime, visitor: str | None, response: Response
+) -> s.Presence:
+    response.headers["Cache-Control"] = "no-store"
+    mine = presence.find(session, visitor, now) if visitor else None
+    return s.Presence(
+        queried_at=now,
+        counts=presence.counts(session, now),
+        mine=s.MyCheckIn(**vars(mine)) if mine else None,
+    )
+
+
+@router.get("/presence", response_model=s.Presence)
+def get_presence(
+    session: SessionDep, now: NowDep, response: Response, visitor: OptionalVisitorDep = None
+):
+    """How many students say they are in each room right now."""
+    return _presence(session, now, visitor, response)
+
+
+@router.put("/check-in", response_model=s.Presence)
+def check_in(
+    session: SessionDep,
+    dataset: DatasetDep,
+    now: NowDep,
+    visitor: VisitorDep,
+    body: s.CheckInRequest,
+    response: Response,
+):
+    """Say you are in a room, leaving any other room. The room must be scheduled free now."""
+    day = service.day_cache.get(session, dataset, now.date())
+    found = _find(day, body.room_id)
+    current = service.evaluate(day, found, now)
+    if current.status is not Status.SCHEDULED_FREE:
+        raise ApiError(
+            409, "room_not_free", "You can only check in while a room is scheduled free."
+        )
+    presence.check_in(session, visitor, found.room.id, now, current.interval_end)
+    return _presence(session, now, visitor, response)
+
+
+@router.delete("/check-in", response_model=s.Presence)
+def check_out(session: SessionDep, now: NowDep, visitor: VisitorDep, response: Response):
+    """Leave the room you checked in to. Does nothing if you weren't in one."""
+    presence.leave(session, visitor)
+    return _presence(session, now, visitor, response)
