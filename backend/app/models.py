@@ -190,6 +190,50 @@ class IngestionRun(Base):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class Booking(Base):
+    """A time a room is taken in the university's booking system. Holds no title or person."""
+
+    __tablename__ = "bookings"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="booking_times"),
+        Index("ix_bookings_starts_at", "starts_at"),
+    )
+
+    room_id: Mapped[int] = mapped_column(
+        ForeignKey("rooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BookingFeed(Base):
+    """What the stored bookings cover. One row, replaced together with them."""
+
+    __tablename__ = "booking_feed"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    covers_from: Mapped[date] = mapped_column(Date)
+    covers_to: Mapped[date] = mapped_column(Date)
+    room_ids: Mapped[list[int]] = mapped_column(JSONB)
+
+
+class PushSubscription(Base):
+    """A browser that asked for alerts about its favourite rooms. Not tied to a check-in."""
+
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (Index("ix_push_subscriptions_expires_at", "expires_at"),)
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)  # hash of the endpoint
+    endpoint: Mapped[str] = mapped_column(Text)
+    p256dh: Mapped[str] = mapped_column(String(120))
+    auth: Mapped[str] = mapped_column(String(40))
+    rooms: Mapped[list[str]] = mapped_column(JSONB)
+    # Free times starting up to here have been announced or skipped.
+    sent_through: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class CheckIn(Base):
     """One row per visitor, so nobody can be in two rooms. Holds no name, account or address."""
 
