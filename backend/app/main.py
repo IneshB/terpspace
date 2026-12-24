@@ -13,11 +13,13 @@ from app.config import get_settings
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("terpspace.request")
 
+settings = get_settings()
 app = FastAPI(
     title="TerpSpace API",
     version="0.1.0",
     # Everything sits under /api/ so the website and API can share one address.
-    docs_url="/api/docs",
+    # The docs page runs a script from a CDN, so it isn't served next to the live website.
+    docs_url=None if settings.vercel else "/api/docs",
     redoc_url=None,
     openapi_url="/api/openapi.json",
     description="Classrooms at the University of Maryland, College Park that are scheduled to be "
@@ -29,19 +31,32 @@ app.include_router(router)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=get_settings().cors_origins,
+    allow_origins=settings.cors_origins,
     allow_methods=["GET", "PUT", "DELETE"],
     allow_headers=["X-Visitor-Id"],
 )
 
 
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
 @app.middleware("http")
-async def log_request(request: Request, call_next):
+async def guard_and_log(request: Request, call_next):
     started = time.perf_counter()
-    response = await call_next(request)
+    # PostgreSQL can't store a null character, so no valid request has one.
+    if b"%00" in request.scope["query_string"] or "\0" in request.scope["path"]:
+        response = errors.respond(422, "invalid_request", "Some parameters are not valid.")
+    else:
+        response = await call_next(request)
+    if request.url.path != app.docs_url:
+        response.headers.update(SECURITY_HEADERS)
     # The query string is left out because it can hold a location.
     log.info(
-        "method=%s path=%s status=%d ms=%.1f",
+        "method=%s path=%r status=%d ms=%.1f",
         request.method,
         request.url.path,
         response.status_code,

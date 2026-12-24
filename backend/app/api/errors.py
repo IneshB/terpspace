@@ -22,6 +22,8 @@ def respond(status: int, code: str, message: str, details: list | None = None) -
     headers = {"Cache-Control": "no-store"}
     if status == 503:
         headers["Retry-After"] = "60"
+    if status == 429:
+        headers["Retry-After"] = "600"
     return JSONResponse(
         {"error": {"code": code, "message": message, "details": details or []}},
         status_code=status,

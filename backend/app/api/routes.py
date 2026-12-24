@@ -2,7 +2,7 @@ from datetime import date, datetime, time
 from itertools import groupby
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/v1")
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 MAX_RESULTS = 1000
+MAX_OFFSET = 100_000
 
 
 def campus_now(settings: SettingsDep) -> datetime:
@@ -40,6 +41,15 @@ DatasetDep = Annotated[Dataset, Depends(get_dataset)]
 VISITOR = {"pattern": r"^[0-9a-f]{32}$", "description": "Random ID kept by the browser"}
 VisitorDep = Annotated[str, Header(alias="X-Visitor-Id", **VISITOR)]
 OptionalVisitorDep = Annotated[str | None, Header(alias="X-Visitor-Id", **VISITOR)]
+
+
+def client_address(request: Request, settings: SettingsDep) -> str:
+    """The caller's address. Only Vercel's own header is trusted, as it overwrites forged ones."""
+    if settings.vercel:
+        for name in ("x-vercel-forwarded-for", "x-forwarded-for"):
+            if value := request.headers.get(name):
+                return value.split(",")[0].strip()
+    return request.client.host if request.client else ""
 
 
 def check_date(day: date) -> None:
@@ -62,7 +72,7 @@ class Filters:
             bool, Query(description="Also return rooms that become free later that day")
         ] = False,
         limit: Annotated[int, Query(ge=1, le=MAX_RESULTS)] = 50,
-        offset: Annotated[int, Query(ge=0)] = 0,
+        offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
     ) -> None:
         if (lat is None) != (lon is None):
             raise ApiError(422, "invalid_request", "Send lat and lon together.")
@@ -305,7 +315,7 @@ def rooms(
     q: Annotated[str | None, Query(max_length=80)] = None,
     building: Annotated[str | None, Query(max_length=16)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ):
     statement = service.room_query()
     if building:
@@ -468,6 +478,8 @@ def check_in(
     now: NowDep,
     visitor: VisitorDep,
     body: s.CheckInRequest,
+    address: Annotated[str, Depends(client_address)],
+    settings: SettingsDep,
     response: Response,
 ):
     """Say you are in a room, leaving any other room. The room must be scheduled free now."""
@@ -478,7 +490,13 @@ def check_in(
         raise ApiError(
             409, "room_not_free", "You can only check in while a room is scheduled free."
         )
-    presence.check_in(session, visitor, found.room.id, now, current.interval_end)
+    limiter = presence.Limiter(address, settings.api_database_url or settings.database_url)
+    try:
+        presence.check_in(session, visitor, found.room.id, now, current.interval_end, limiter)
+    except presence.TooManyCheckInsError as exc:
+        raise ApiError(
+            429, "too_many_check_ins", "Too many check-ins from this network. Try again later."
+        ) from exc
     return _presence(session, now, visitor, response)
 
 

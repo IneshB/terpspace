@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -299,3 +300,55 @@ def test_statements_time_out_in_every_transaction(demo_engine):
                 session.execute(text("SELECT pg_sleep(1)"))
             session.rollback()
     engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["rooms?q=%00", "buildings?q=a%00", "buildings/a%00", "rooms?offset=99999999999999999999"],
+)
+def test_unusable_input_is_the_callers_error(api, path):
+    reply = api.get(f"/api/v1/{path}")
+    assert error(reply) == (422, "invalid_request")
+
+
+def test_every_answer_has_security_headers(api):
+    for path in ("/api/health", "/api/v1/nope", "/api/v1/rooms?limit=0", "/api/v1/rooms?q=%00"):
+        headers = api.get(path).headers
+        assert headers["x-content-type-options"] == "nosniff"
+        assert "default-src 'none'" in headers["content-security-policy"]
+
+
+def test_vercel_allows_no_other_origin():
+    assert Settings(vercel="1").cors_origins == []
+    assert Settings().cors_origins == ["http://localhost:3000"]
+    assert Settings(terpspace_cors_origins="https://a.example").cors_origins == [
+        "https://a.example"
+    ]
+
+
+def test_the_restricted_login_can_run_the_api_and_nothing_more(demo_engine):
+    script = (Path(__file__).parents[2] / "scripts" / "api-role.sql").read_text()
+    with demo_engine.connect() as connection, connection.begin() as transaction:
+        if not connection.scalar(
+            text("SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname = current_user")
+        ):
+            pytest.skip("this database user can't create roles")
+        connection.exec_driver_sql(script)
+        # PostgreSQL 16 doesn't let the creator act as the new role until it is granted.
+        connection.exec_driver_sql("GRANT terpspace_api TO CURRENT_USER")
+        connection.exec_driver_sql("SET LOCAL ROLE terpspace_api")
+        tables = connection.scalars(
+            text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+        ).all()
+        writable = set()
+        for table in tables:
+            for right in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+                if connection.scalar(
+                    text("SELECT has_table_privilege(:t, :r)"), {"t": table, "r": right}
+                ):
+                    writable.add((table, right))
+        assert writable == {
+            (t, r) for t in ("check_ins", "check_in_limits") for r in ("INSERT", "UPDATE", "DELETE")
+        }
+        assert not connection.scalar(text("SELECT has_schema_privilege('public', 'CREATE')"))
+        transaction.rollback()

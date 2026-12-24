@@ -4,9 +4,11 @@ import argparse
 import json
 import logging
 import sys
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from app import presence
 from app.config import get_settings
 from app.db import get_engine
 from app.ingestion.crosscheck import crosscheck
@@ -41,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
             report = run_ingestion(
                 get_engine(), UmdioProvider(), args.term, allow_shrink=args.allow_shrink
             ).stats
+            # Check-ins clean up after themselves. This covers days when nobody checks in.
+            with Session(get_engine()) as session:
+                presence.delete_expired(session, datetime.now(UTC))
     except Exception as exc:
         logging.getLogger("terpspace").error("%s failed: %s", args.command, safe_message(exc))
         return 1

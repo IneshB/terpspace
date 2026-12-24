@@ -10,16 +10,21 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://terpspace:terpspace@localhost:5432/terpspace"
     terpspace_term: str = "202701"
-    terpspace_cors_origins: str = "http://localhost:3000"
+    # Optional: a login with fewer rights for the API. See scripts/api-role.sql.
+    api_database_url: str = ""
+    # Other addresses whose pages may call the API. Blank means the local website in development
+    # and none on Vercel, where the website and API share an address.
+    terpspace_cors_origins: str = ""
     terpspace_stale_after_hours: int = 48
     terpspace_fixed_now: datetime | None = None
+    vercel: bool = False
 
     @field_validator("terpspace_fixed_now", mode="before")
     @classmethod
     def blank_is_none(cls, value: object) -> object:
         return None if value == "" else value
 
-    @field_validator("database_url")
+    @field_validator("database_url", "api_database_url")
     @classmethod
     def use_psycopg_driver(cls, value: str) -> str:
         # Managed hosts hand out postgres:// or postgresql:// URLs.
@@ -30,7 +35,8 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [o.strip() for o in self.terpspace_cors_origins.split(",") if o.strip()]
+        value = self.terpspace_cors_origins or ("" if self.vercel else "http://localhost:3000")
+        return [o.strip() for o in value.split(",") if o.strip()]
 
 
 @lru_cache

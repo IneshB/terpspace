@@ -6,9 +6,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app import presence as store
 from app.availability import service
+from app.config import Settings, get_settings
 from app.main import app
-from app.models import CheckIn
+from app.models import CheckIn, CheckInLimit
 from tests.test_api import WED, error, use
 
 ANA, BEN = "a" * 32, "b" * 32
@@ -21,6 +23,7 @@ def clean(demo_engine):
     app.dependency_overrides.clear()
     with Session(demo_engine) as session:
         session.execute(delete(CheckIn))
+        session.execute(delete(CheckInLimit))
         session.commit()
 
 
@@ -36,8 +39,10 @@ def free(api) -> list[dict]:
     return sorted(results, key=lambda r: -r["available_minutes"])
 
 
-def enter(api, visitor: str, room: str):
-    return api.put("/api/v1/check-in", json={"room_id": room}, headers={"X-Visitor-Id": visitor})
+def enter(api, visitor: str, room: str, **headers: str):
+    return api.put(
+        "/api/v1/check-in", json={"room_id": room}, headers={"X-Visitor-Id": visitor, **headers}
+    )
 
 
 def presence(api, visitor: str | None = None) -> dict:
@@ -162,3 +167,52 @@ def test_the_website_may_send_check_ins(api):
 
     assert preflight("http://localhost:3000").status_code == 200
     assert preflight("https://elsewhere.example").status_code == 400
+
+
+def on_vercel(vercel: bool = True) -> None:
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        terpspace_fixed_now=f"{WED}T10:30", vercel=vercel
+    )
+
+
+def test_one_network_cannot_invent_a_crowd(api, free, demo_engine, monkeypatch):
+    monkeypatch.setattr(store, "PER_NETWORK", 5)
+    monkeypatch.setattr(store, "PER_NETWORK_AND_ROOM", 3)
+    on_vercel()
+    first, second = free[0]["room"]["id"], free[1]["room"]["id"]
+    here, elsewhere = {"x-vercel-forwarded-for": "192.0.2.7"}, {"x-forwarded-for": "198.51.100.9"}
+
+    with ThreadPoolExecutor(8) as pool:
+        replies = pool.map(lambda n: enter(api, f"{n:032x}", first, **here).status_code, range(12))
+    assert sorted(replies) == [200] * 3 + [429] * 9
+    reply = enter(api, ANA, first, **here)
+    assert error(reply) == (429, "too_many_check_ins")
+    assert reply.headers["retry-after"] == "600"
+    assert presence(api)["counts"] == {first: 3}
+
+    assert enter(api, ANA, second, **here).status_code == 200
+    # Repeating a check-in is not a new one, so it is never refused or counted.
+    assert {enter(api, ANA, second, **here).status_code for _ in range(9)} == {200}
+    assert enter(api, BEN, second, **here).status_code == 200
+    assert enter(api, "c" * 32, second, **here).status_code == 429
+    assert enter(api, "d" * 32, second, **elsewhere).status_code == 200
+
+    # No address is stored.
+    with Session(demo_engine) as session:
+        rows = session.scalars(select(CheckInLimit)).all()
+        assert all(len(r.key) == 64 for r in rows)
+        store.delete_expired(session, max(r.expires_at for r in rows))
+        assert session.scalar(select(func.count()).select_from(CheckInLimit)) == 0
+
+
+def test_forged_address_headers_are_ignored_off_vercel(api, free, monkeypatch):
+    monkeypatch.setattr(store, "PER_NETWORK_AND_ROOM", 1)
+    room = free[0]["room"]["id"]
+    assert enter(api, ANA, room, **{"x-forwarded-for": "192.0.2.1"}).status_code == 200
+    assert enter(api, BEN, room, **{"x-forwarded-for": "192.0.2.2"}).status_code == 429
+
+
+def test_an_ipv6_network_counts_as_one():
+    assert store._network("2001:db8:1:2::5") == store._network("2001:db8:1:2:ffff::9")
+    assert store._network("2001:db8:1:2::5") != store._network("2001:db8:1:3::5")
+    assert store._network("::ffff:192.0.2.1") == store._network("192.0.2.1")

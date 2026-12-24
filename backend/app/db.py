@@ -37,7 +37,10 @@ def get_engine() -> Engine:
 @lru_cache
 def get_api_engine() -> Engine:
     """Requests should fail fast instead of queueing behind a slow database."""
-    return make_engine(get_settings().database_url, statement_timeout_ms=5_000)
+    settings = get_settings()
+    return make_engine(
+        settings.api_database_url or settings.database_url, statement_timeout_ms=5_000
+    )
 
 
 def get_session() -> Iterator[Session]:

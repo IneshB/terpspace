@@ -333,3 +333,31 @@ for (const scheme of ["light", "dark"] as const) {
     }
   });
 }
+
+test("pages send security headers and break none of their own rules", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.push(message.text());
+  });
+  for (const path of ["/", "/rooms/TYD-0130", "/no-such-page"]) {
+    const headers = (await page.goto(path))!.headers();
+    expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["x-frame-options"]).toBe("DENY");
+    expect(headers["x-powered-by"]).toBeUndefined();
+    await page.waitForLoadState("networkidle");
+  }
+  expect(problems.filter((p) => !p.includes("404"))).toEqual([]);
+  // A script from another address is refused.
+  const loaded = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const script = document.createElement("script");
+        script.src = "http://127.0.0.1:8010/api/openapi.json";
+        script.onload = () => resolve(true);
+        document.addEventListener("securitypolicyviolation", (e) => resolve(e.effectiveDirective));
+        document.head.append(script);
+      }),
+  );
+  expect(loaded).toBe("script-src-elem");
+});

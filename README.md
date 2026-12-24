@@ -193,8 +193,11 @@ empty in practice.
 
 - No accounts, tracking or analytics. Location is optional and never leaves the browser.
 - A check-in stores a hash of a random ID kept in the browser, the room and two times. The ID is
-  made on the first check-in. Nothing links it to a name, and ended check-ins are deleted the next
-  time anyone checks in. Room counts are public, so a count of 1 shows that someone may be alone.
+  made on the first check-in. Nothing links it to a name. Ended check-ins are deleted the next time
+  anyone checks in, or by the daily refresh. Room counts are public, so a count of 1 shows that someone may be alone.
+- To stop one person inventing a crowd, new check-ins are counted per network for up to an hour,
+  under a keyed hash that can't be turned back into an address without the database password. The
+  app never stores addresses itself. The hosting company handles them to deliver pages.
 - Instructor names and enrolment numbers are not stored.
 - No clear university rule was found on studying in empty classrooms. The site says this is
   unverified. Don't enter locked rooms, and leave if a class or staff need the space.

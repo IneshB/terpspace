@@ -4,7 +4,7 @@ TerpSpace runs as one Vercel project with a Neon database, both on free plans. `
 two [services](https://vercel.com/docs/services) (in beta on Vercel): the website from `frontend/`
 and the API from `backend/`. They share one address, and everything under `/api/` goes to the API.
 
-Nothing is deployed yet. The steps below work in a phone browser. Button names were taken from
+The live site is at <https://terpspace-two.vercel.app>. The steps below work in a phone browser. Button names were taken from
 Vercel's and Neon's docs in December 2026 and may differ slightly.
 
 ## 1. Import the repository into Vercel
@@ -90,9 +90,36 @@ shows a notice once data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by defa
 |---|---|---|
 | `DATABASE_URL` | Vercel | Added by the Neon integration (pooled) |
 | `DATABASE_URL` | GitHub Actions secret | The direct string |
+| `API_DATABASE_URL` | Vercel, Production only | Optional, see [Security settings](#security-settings) |
 | `TERPSPACE_TERM` | Vercel, and a GitHub Actions variable | Optional, defaults to `202701` |
 
 Don't set `TERPSPACE_FIXED_NOW`: it freezes the clock.
+
+## Security settings
+
+These can only be changed by the account owner.
+
+**Vercel firewall.** Limits how fast one address can call the API. In the project, open **Firewall,
+Configure, New Rule**. If **Request Path** starts with `/api/`, then **Rate Limit**: fixed window,
+60 seconds, 1,000 requests, key **IP**, action 429. Save, then **Review Changes, Publish**. Keep the
+number high: campus Wi-Fi can put many students behind one address, and each open page makes about
+2 requests a minute. The free plan allows one such rule.
+
+**A database login with fewer rights.** The Neon integration gives the API the owner's login. To use
+one that can only read the schedule and change check-ins:
+
+1. In the Neon console, open **SQL Editor**, paste `scripts/api-role.sql` with your own long random
+   password of letters and digits, and run it. Don't save the password in the repository.
+2. Copy the **pooled** connection string and replace its user with `terpspace_api` and its password
+   with yours.
+3. Add it in Vercel as `API_DATABASE_URL`, Production only, marked sensitive. Redeploy and check
+   that rooms still load.
+
+**GitHub.** In **Settings, Advanced Security**, turn on Dependabot alerts and security updates. In
+**Settings, Rules**, add a ruleset for `main` that blocks deletion and force pushes.
+
+**Accounts.** Use two-factor sign-in on GitHub, Vercel and Neon. A GitHub login can publish to the
+live site.
 
 ## Hosting somewhere else
 

@@ -203,3 +203,14 @@ class CheckIn(Base):
     room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"))
     checked_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CheckInLimit(Base):
+    """New check-ins this hour from one network. The key is a keyed hash, never an address."""
+
+    __tablename__ = "check_in_limits"
+    __table_args__ = (Index("ix_check_in_limits_expires_at", "expires_at"),)
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    used: Mapped[int]
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
