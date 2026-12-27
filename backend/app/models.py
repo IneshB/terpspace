@@ -246,6 +246,15 @@ class UsageCount(Base):
     count: Mapped[int]
 
 
+class ClosedDay(Base):
+    """A day the campus is closed, such as a snow day. The daily refresh leaves these alone."""
+
+    __tablename__ = "closed_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+
+
 class CheckIn(Base):
     """One row per visitor, so nobody can be in two rooms. Holds no name, account or address."""
 
