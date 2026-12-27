@@ -73,7 +73,7 @@ def live25(reservations: str = RESERVATIONS, spaces: str = SPACES, status: int =
 def clean(demo_engine, monkeypatch):
     # The sample is one day long.
     monkeypatch.setattr(importer, "DAYS", 1)
-    service.day_cache.clear()
+    service.schedules.clear()
     yield
     app.dependency_overrides.clear()
     clear_bookings(demo_engine)

@@ -1,18 +1,22 @@
-"""Loads one day's schedule and runs the engine over it.
+"""Keeps the term's schedule in memory and runs the engine over one day of it.
 
-A day is read with one indexed query and cached per ingestion run, so repeated
-requests do no schedule work and a new import is picked up immediately.
+Requests are answered from a copy, not from the database. A new import reaches the copy with the
+next alert run (every 30 minutes in the day) and this process within CHECK_EVERY after that.
 """
 
+import logging
 import math
+import zlib
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from threading import Lock
+from time import monotonic
 
-from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.availability import snapshot
 from app.availability.calendar import CalendarDay, DayKind, SpecialPeriod, TermCalendar
 from app.availability.engine import (
     Availability,
@@ -23,25 +27,16 @@ from app.availability.engine import (
     build_day,
     status_at,
 )
-from app.models import (
-    Booking,
-    BookingFeed,
-    Building,
-    BuildingHours,
-    CalendarException,
-    IngestionRun,
-    Meeting,
-    Room,
-    Term,
-)
+from app.store import PREFIX, Store, StoreError
 from app.timeutils import CAMPUS_TZ, end_of_day, start_of_day
 
+log = logging.getLogger(__name__)
 RARELY_SCHEDULED_SLOTS = 2
 CACHED_DAYS = 32
-
-
-class DatasetUnavailableError(RuntimeError):
-    """No successful import exists, so nothing can be said about any room."""
+# How long this process answers from memory before looking for a newer copy.
+CHECK_EVERY = timedelta(minutes=10)
+# Alert runs renew the stored copy. Without them, an older one than this is read again.
+MAX_AGE = timedelta(hours=6)
 
 
 @dataclass(frozen=True)
@@ -74,6 +69,7 @@ class Dataset:
 
 @dataclass(frozen=True)
 class RoomInfo:
+    # In the order snapshot.read lists them.
     id: int
     slug: str
     number: str
@@ -117,157 +113,224 @@ class Match:
     distance_meters: int | None
 
 
-def load_dataset(session: Session, term_id: str) -> Dataset:
-    run = session.scalar(
-        select(IngestionRun)
-        .where(IngestionRun.term_id == term_id, IngestionRun.status == "succeeded")
-        .order_by(IngestionRun.finished_at.desc())
-        .limit(1)
-    )
-    term = session.get(Term, term_id)
-    if run is None or term is None:
-        raise DatasetUnavailableError(f"no schedule has been imported for term {term_id}")
-    periods = session.scalars(
-        select(CalendarException)
-        .where(CalendarException.term_id == term_id)
-        .order_by(CalendarException.starts_on)
-    )
-    feed = session.scalar(select(BookingFeed))
-    return Dataset(
-        run_id=run.id,
-        term=TermCalendar(
-            term.id,
-            term.name,
-            term.starts_on,
-            term.ends_on,
-            tuple(SpecialPeriod(DayKind(p.kind), p.name, p.starts_on, p.ends_on) for p in periods),
-        ),
-        provider=run.provider,
-        is_demo=run.is_demo,
-        data_as_of=run.data_as_of,
-        refreshed_at=run.finished_at,
-        unassigned_meetings=run.stats.get("meetings_room_tba", 0),
-        bookings=Bookings(feed.read_at, feed.covers_from, feed.covers_to, frozenset(feed.room_ids))
-        if feed
-        else None,
-    )
+@dataclass(frozen=True)
+class ClassSlot:
+    """One weekly slot of a course in a room, counting the sections that share it."""
+
+    room_id: int
+    weekday: int
+    starts_at: time
+    ends_at: time
+    course: str
+    starts_on: date
+    ends_on: date
+    kind: str
+    title: str
+    section_count: int
 
 
-def room_query():
-    return (
-        select(Room, Building)
-        .join(Building, Room.building_id == Building.id)
-        .where(Room.hold_reason.is_(None))
-        .order_by(Building.name, Room.number)
-    )
+@dataclass(frozen=True)
+class HoursRow:
+    building_id: int | None
+    weekday: int
+    opens: time | None
+    closes: time | None
+    effective_from: date | None
+    effective_to: date | None
+    confidence: str
+    source_url: str
 
-
-def room_info(room: Room, building: Building) -> RoomInfo:
-    return RoomInfo(
-        id=room.id,
-        slug=room.slug,
-        number=room.display_number,
-        building_id=building.id,
-        building_code=building.code,
-        building_name=building.name or building.code,
-        latitude=building.latitude,
-        longitude=building.longitude,
-        room_type=room.room_type,
-        capacity=room.capacity,
-        features=tuple(room.features) if room.features else None,
-        weekly_slots=room.weekly_slots,
-    )
-
-
-def _load_hours(session: Session, day: date) -> dict[int | None, DayHours]:
-    rows = session.scalars(
-        select(BuildingHours).where(
-            BuildingHours.weekday == day.weekday(),
-            (BuildingHours.effective_from.is_(None)) | (BuildingHours.effective_from <= day),
-            (BuildingHours.effective_to.is_(None)) | (BuildingHours.effective_to >= day),
+    def applies_on(self, day: date) -> bool:
+        return (
+            self.weekday == day.weekday()
+            and (self.effective_from is None or self.effective_from <= day)
+            and (self.effective_to is None or self.effective_to >= day)
         )
-    )
-    return {r.building_id: DayHours(r.opens, r.closes, r.confidence == "building") for r in rows}
 
 
-def load_day(session: Session, dataset: Dataset, day: date) -> Day:
-    calendar = dataset.term.classify(day)
-    hours = _load_hours(session, day)
-    meetings: dict[int, list[MeetingTime]] = defaultdict(list)
-    rows = session.execute(
-        select(
-            Meeting.room_id, Meeting.starts_at, Meeting.ends_at, Meeting.starts_on, Meeting.ends_on
-        )
-        .where(
-            Meeting.term_id == dataset.term.term_id,
-            Meeting.is_active,
-            Meeting.weekday == day.weekday(),
-            Meeting.starts_on <= day,
-            Meeting.ends_on >= day,
-        )
-        .distinct()
-    )
-    for room_id, starts_at, ends_at, starts_on, ends_on in rows:
-        meetings[room_id].append(MeetingTime(day.weekday(), starts_at, ends_at, starts_on, ends_on))
-    booked: dict[int, list[tuple[datetime, datetime]]] = defaultdict(list)
-    covered = frozenset()
-    if dataset.bookings and dataset.bookings.covers(day):
-        covered = dataset.bookings.room_ids
-        for booking in session.scalars(
-            select(Booking).where(
-                Booking.starts_at < end_of_day(day), Booking.ends_at > start_of_day(day)
-            )
-        ):
-            booked[booking.room_id].append((booking.starts_at, booking.ends_at))
-    rooms = []
-    for room, building in session.execute(room_query()):
-        info = room_info(room, building)
-        room_hours = hours.get(info.building_id, hours.get(None))
-        rooms.append(
-            RoomDay(
-                info,
+def _day(text: str | None) -> date | None:
+    return date.fromisoformat(text) if text else None
+
+
+def _time(text: str | None) -> time | None:
+    return time.fromisoformat(text) if text else None
+
+
+class Schedule:
+    """Everything known about one term. Never changes, apart from the days it has worked out."""
+
+    def __init__(self, data: dict) -> None:
+        run, feed = data["run"], data["feed"]
+        self.read_at = datetime.fromisoformat(data["read_at"])
+        term_id, name, starts_on, ends_on = data["term"]
+        self.dataset = Dataset(
+            run_id=run["id"],
+            term=TermCalendar(
+                term_id,
+                name,
+                date.fromisoformat(starts_on),
+                date.fromisoformat(ends_on),
                 tuple(
-                    build_day(
-                        calendar,
-                        meetings.get(info.id, ()),
-                        room_hours,
-                        bookings=booked.get(info.id, ()),
-                    )
+                    SpecialPeriod(DayKind(k), n, date.fromisoformat(a), date.fromisoformat(b))
+                    for k, n, a, b in data["periods"]
                 ),
-                room_hours,
-                info.id in covered,
+            ),
+            provider=run["provider"],
+            is_demo=run["is_demo"],
+            data_as_of=datetime.fromisoformat(run["data_as_of"]),
+            refreshed_at=datetime.fromisoformat(run["refreshed_at"]),
+            unassigned_meetings=run["unassigned"],
+            bookings=Bookings(
+                datetime.fromisoformat(feed[0]),
+                date.fromisoformat(feed[1]),
+                date.fromisoformat(feed[2]),
+                frozenset(data["covered"]),
             )
+            if feed
+            else None,
         )
-    return Day(calendar, tuple(rooms))
-
-
-class DayCache:
-    def __init__(self, size: int = CACHED_DAYS) -> None:
-        self._size = size
-        self._days: OrderedDict[tuple, Day] = OrderedDict()
+        self.rooms = tuple(
+            RoomInfo(*row[:10], tuple(row[10]) if row[10] else None, row[11])
+            for row in data["rooms"]
+        )
+        self.hours = tuple(
+            HoursRow(building, weekday, _time(a), _time(b), _day(c), _day(d), confidence, source)
+            for building, weekday, a, b, c, d, confidence, source in data["hours"]
+        )
+        self.classes: dict[int, list[ClassSlot]] = defaultdict(list)
+        for room, weekday, a, b, course, first, last, kind, title, count in data["classes"]:
+            self.classes[room].append(
+                ClassSlot(
+                    room,
+                    weekday,
+                    time.fromisoformat(a),
+                    time.fromisoformat(b),
+                    course,
+                    date.fromisoformat(first),
+                    date.fromisoformat(last),
+                    kind,
+                    title,
+                    count,
+                )
+            )
+        self._bookings: dict[int, list[tuple[datetime, datetime]]] = defaultdict(list)
+        for room, start, end in data["bookings"]:
+            self._bookings[room].append(
+                (datetime.fromisoformat(start), datetime.fromisoformat(end))
+            )
+        self._days: OrderedDict[date, Day] = OrderedDict()
         self._lock = Lock()
 
-    def get(self, session: Session, dataset: Dataset, day: date) -> Day:
-        # The database URL keeps separate databases apart.
-        read_at = dataset.bookings.read_at if dataset.bookings else None
-        key = (str(session.get_bind().url), dataset.run_id, read_at, day)
+    def day(self, day: date) -> Day:
         with self._lock:
-            if key in self._days:
-                self._days.move_to_end(key)
-                return self._days[key]
-        loaded = load_day(session, dataset, day)
+            if day in self._days:
+                self._days.move_to_end(day)
+                return self._days[day]
+        built = self._build(day)
         with self._lock:
-            self._days[key] = loaded
-            while len(self._days) > self._size:
+            self._days[day] = built
+            while len(self._days) > CACHED_DAYS:
                 self._days.popitem(last=False)
-        return loaded
+        return built
+
+    def _build(self, day: date) -> Day:
+        calendar = self.dataset.term.classify(day)
+        hours = {
+            h.building_id: DayHours(h.opens, h.closes, h.confidence == "building")
+            for h in self.hours
+            if h.applies_on(day)
+        }
+        bookings = self.dataset.bookings
+        covered = bookings.room_ids if bookings and bookings.covers(day) else frozenset()
+        first, last = start_of_day(day), end_of_day(day)
+        rooms = []
+        for info in self.rooms:
+            meetings = {
+                MeetingTime(c.weekday, c.starts_at, c.ends_at, c.starts_on, c.ends_on)
+                for c in self.classes.get(info.id, ())
+                if c.weekday == day.weekday() and c.starts_on <= day <= c.ends_on
+            }
+            booked = [
+                (a, b)
+                for a, b in (self._bookings.get(info.id, ()) if covered else ())
+                if a < last and b > first
+            ]
+            room_hours = hours.get(info.building_id, hours.get(None))
+            segments = build_day(calendar, meetings, room_hours, bookings=booked)
+            rooms.append(RoomDay(info, tuple(segments), room_hours, info.id in covered))
+        return Day(calendar, tuple(rooms))
+
+
+def load_schedule(session: Session, term_id: str) -> Schedule:
+    """Straight from the database."""
+    return Schedule(snapshot.read(session, term_id))
+
+
+class ScheduleCache:
+    """The copy in this process, then the copy in the store, then the database."""
+
+    def __init__(self) -> None:
+        self._held: dict[tuple, tuple[float, Schedule]] = {}
+        self._lock = Lock()
+
+    def get(self, session: Session, store: Store | None, term_id: str) -> Schedule:
+        # The addresses keep separate databases apart.
+        key = (str(session.get_bind().url), store.url if store else None, term_id)
+        # One request looks for a new copy while the others wait for it.
+        with self._lock:
+            held = self._held.get(key)
+            if held and monotonic() - held[0] < CHECK_EVERY.total_seconds():
+                return held[1]
+            schedule = self._load(session, store, term_id, held[1] if held else None)
+            self._held[key] = (monotonic(), schedule)
+            return schedule
+
+    def _load(
+        self, session: Session, store: Store | None, term_id: str, held: Schedule | None
+    ) -> Schedule:
+        kept = _from_store(store, term_id) if store else None
+        if kept and datetime.now(UTC) - kept.read_at < MAX_AGE:
+            return kept
+        try:
+            return self.renew(session, store, term_id)
+        except SQLAlchemyError:
+            # An older copy still says when it was read, and gets the old-data notice in time.
+            if older := kept or held:
+                log.warning("database unavailable, using an older schedule copy")
+                return older
+            raise
+
+    def renew(self, session: Session, store: Store | None, term_id: str) -> Schedule:
+        """Read the database and replace the stored copy."""
+        data = snapshot.read(session, term_id)
+        if store:
+            try:
+                store.run("SET", _store_key(term_id), snapshot.pack(data), "EX", 7 * 86400)
+            except StoreError:
+                log.warning("schedule copy not stored")
+        return Schedule(data)
 
     def clear(self) -> None:
         with self._lock:
-            self._days.clear()
+            self._held.clear()
 
 
-day_cache = DayCache()
+def _store_key(term_id: str) -> str:
+    return f"{PREFIX}schedule:{snapshot.VERSION}:{term_id}"
+
+
+def _from_store(store: Store, term_id: str) -> Schedule | None:
+    try:
+        text = store.run("GET", _store_key(term_id))
+        return Schedule(snapshot.unpack(text)) if text else None
+    except StoreError:
+        return None
+    except (ValueError, LookupError, TypeError, EOFError, OSError, zlib.error) as exc:
+        log.warning("stored schedule copy unreadable type=%s", type(exc).__name__)
+        return None
+
+
+schedules = ScheduleCache()
 
 
 def distance_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> int:

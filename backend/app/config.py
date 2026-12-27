@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     terpspace_stale_after_hours: int = 48
     terpspace_fixed_now: datetime | None = None
     vercel: bool = False
+    # Optional: a shared store, so open pages don't keep the database awake. See app/store.py.
+    # Vercel's Upstash integration adds the first pair by itself.
+    kv_rest_api_url: str = ""
+    kv_rest_api_token: str = ""
+    upstash_redis_rest_url: str = ""
+    upstash_redis_rest_token: str = ""
     # Turns on notifications. Vercel sends it with each scheduled run, and the push signing key is
     # derived from it, so one long random value is all there is to set.
     cron_secret: str = ""
@@ -36,6 +42,12 @@ class Settings(BaseSettings):
             if value.startswith(prefix):
                 return "postgresql+psycopg://" + value.removeprefix(prefix)
         return value
+
+    @property
+    def store(self) -> tuple[str, str]:
+        if self.kv_rest_api_url and self.kv_rest_api_token:
+            return self.kv_rest_api_url.rstrip("/"), self.kv_rest_api_token
+        return self.upstash_redis_rest_url.rstrip("/"), self.upstash_redis_rest_token
 
     @property
     def cors_origins(self) -> list[str]:

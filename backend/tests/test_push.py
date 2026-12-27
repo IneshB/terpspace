@@ -33,7 +33,7 @@ ENDPOINT = "https://web.push.apple.com/one"
 
 @pytest.fixture(autouse=True)
 def clean(demo_engine):
-    service.day_cache.clear()
+    service.schedules.clear()
     yield
     app.dependency_overrides.clear()
     with Session(demo_engine) as session:
@@ -78,7 +78,7 @@ def run(api, secret: str = SECRET):
 def opening(api, engine, now: str = f"{WED}T10:20", least: int = 45) -> dict[str, tuple]:
     at = datetime.fromisoformat(now).replace(tzinfo=CAMPUS_TZ)
     with Session(engine) as session:
-        day = service.load_day(session, service.load_dataset(session, "202701"), at.date())
+        day = service.load_schedule(session, "202701").day(at.date())
     found = push.openings(day, at, at + push.LOOK_AHEAD)
     return {k: v for k, v in found.items() if v[1].end - v[1].start >= timedelta(minutes=least)}
 
@@ -118,7 +118,7 @@ def test_no_opening_is_missed_when_runs_start_late(demo_engine, sent):
     """Runs are planned at :05 and :35 and may start up to 15 minutes after."""
     start = datetime.fromisoformat(f"{WED}T07:05").replace(tzinfo=CAMPUS_TZ)
     with Session(demo_engine) as session:
-        day = service.load_day(session, service.load_dataset(session, "202701"), start.date())
+        day = service.load_schedule(session, "202701").day(start.date())
     everything = push.openings(day, start + timedelta(minutes=1), start + timedelta(hours=15))
     slug = max((r.room.slug for r in day.rooms), key=lambda s: sum(k == s for k in everything))
     room = next(r for r in day.rooms if r.room.slug == slug)

@@ -1,25 +1,27 @@
+import logging
 from datetime import date, datetime, time
-from itertools import groupby
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from sqlalchemy import func, select
+from pydantic import AwareDatetime
 from sqlalchemy.orm import Session
 
-from app import presence, push, usage
+from app import presence, presence_store, push, usage
 from app.api import schemas as s
 from app.api.errors import ApiError
 from app.availability import service
 from app.availability.engine import Access, Status
-from app.availability.service import Dataset, Day, Match, RoomDay, RoomInfo
+from app.availability.service import Dataset, Day, Match, RoomDay, RoomInfo, Schedule
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.models import Building, BuildingHours, Meeting, Room, Section
+from app.store import Store, StoreError, get_store
 from app.timeutils import CAMPUS_TZ, NonexistentLocalTimeError, localize
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1")
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+StoreDep = Annotated[Store | None, Depends(get_store)]
 MAX_RESULTS = 1000
 MAX_OFFSET = 100_000
 
@@ -31,12 +33,12 @@ def campus_now(settings: SettingsDep) -> datetime:
     return fixed.replace(tzinfo=CAMPUS_TZ) if fixed.tzinfo is None else fixed.astimezone(CAMPUS_TZ)
 
 
-def get_dataset(session: SessionDep, settings: SettingsDep) -> Dataset:
-    return service.load_dataset(session, settings.terpspace_term)
+def get_schedule(session: SessionDep, store: StoreDep, settings: SettingsDep) -> Schedule:
+    return service.schedules.get(session, store, settings.terpspace_term)
 
 
 NowDep = Annotated[datetime, Depends(campus_now)]
-DatasetDep = Annotated[Dataset, Depends(get_dataset)]
+ScheduleDep = Annotated[Schedule, Depends(get_schedule)]
 # A header, not a query parameter, so it stays out of logs and other sites can't send it.
 VISITOR = {"pattern": r"^[0-9a-f]{32}$", "description": "Random ID kept by the browser"}
 VisitorDep = Annotated[str, Header(alias="X-Visitor-Id", **VISITOR)]
@@ -193,16 +195,15 @@ def _availability(match: Match) -> s.RoomAvailability:
 
 
 def _search(
-    session: Session,
-    dataset: Dataset,
+    schedule: Schedule,
     settings: Settings,
     now: datetime,
     at: datetime,
     filters: Filters,
 ) -> s.AvailabilityList:
-    day = service.day_cache.get(session, dataset, at.date())
+    day = schedule.day(at.date())
     matches = service.find_rooms(day, at, **filters.search)
-    meta = _metadata(dataset, day, now, settings)
+    meta = _metadata(schedule.dataset, day, now, settings)
     statuses = {service.evaluate(day, r, at).status for r in day.rooms}
     if (
         day.calendar.timetable_applies
@@ -229,23 +230,21 @@ def _search(
 
 @router.get("/free-now", response_model=s.AvailabilityList)
 def free_now(
-    session: SessionDep,
     settings: SettingsDep,
-    dataset: DatasetDep,
+    schedule: ScheduleDep,
     now: NowDep,
     filters: FiltersDep,
     response: Response,
 ):
     """Rooms scheduled to be free at the current campus time."""
     response.headers["Cache-Control"] = "private, max-age=15"
-    return _search(session, dataset, settings, now, now, filters)
+    return _search(schedule, settings, now, now, filters)
 
 
 @router.get("/free-at", response_model=s.AvailabilityList)
 def free_at(
-    session: SessionDep,
     settings: SettingsDep,
-    dataset: DatasetDep,
+    schedule: ScheduleDep,
     now: NowDep,
     filters: FiltersDep,
     response: Response,
@@ -266,82 +265,68 @@ def free_at(
     except NonexistentLocalTimeError as exc:
         raise ApiError(422, "nonexistent_time", str(exc)) from exc
     response.headers["Cache-Control"] = "private, max-age=60"
-    return _search(session, dataset, settings, now, at, filters)
+    return _search(schedule, settings, now, at, filters)
 
 
 @router.get("/metadata", response_model=s.Metadata)
-def metadata(session: SessionDep, settings: SettingsDep, dataset: DatasetDep, now: NowDep):
-    day = service.day_cache.get(session, dataset, now.date())
-    return _metadata(dataset, day, now, settings)
+def metadata(settings: SettingsDep, schedule: ScheduleDep, now: NowDep):
+    day = schedule.day(now.date())
+    return _metadata(schedule.dataset, day, now, settings)
 
 
 @router.get("/buildings", response_model=s.BuildingList)
 def buildings(
-    session: SessionDep, _: DatasetDep, q: Annotated[str | None, Query(max_length=80)] = None
+    schedule: ScheduleDep,
+    q: Annotated[str | None, Query(max_length=80)] = None,
 ):
     """Buildings with at least one listed room."""
-    statement = (
-        select(Building, func.count(Room.id))
-        .join(Room, Room.building_id == Building.id)
-        .where(Room.hold_reason.is_(None))
-        .group_by(Building.id)
-        .order_by(Building.name)
-    )
-    if q:
-        statement = statement.where(
-            Building.name.icontains(q, autoescape=True)
-            | Building.code.icontains(q, autoescape=True)
-        )
-    results = [_building(b, count) for b, count in session.execute(statement)]
+    found: dict[str, list[RoomInfo]] = {}
+    for room in schedule.rooms:
+        if not q or any(
+            q.casefold() in t.casefold() for t in (room.building_name, room.building_code)
+        ):
+            found.setdefault(room.building_code, []).append(room)
+    results = [_building(rooms) for rooms in found.values()]
     return s.BuildingList(total=len(results), results=results)
 
 
-def _building(building: Building, count: int) -> s.BuildingSummary:
+def _building(rooms: list[RoomInfo]) -> s.BuildingSummary:
+    first = rooms[0]
     return s.BuildingSummary(
-        code=building.code,
-        name=building.name or building.code,
-        latitude=building.latitude,
-        longitude=building.longitude,
-        room_count=count,
+        code=first.building_code,
+        name=first.building_name,
+        latitude=first.latitude,
+        longitude=first.longitude,
+        room_count=len(rooms),
     )
 
 
 @router.get("/buildings/{code}", response_model=s.BuildingDetail)
-def building_detail(session: SessionDep, _: DatasetDep, code: str):
-    rows = session.execute(service.room_query().where(Building.code == code.upper())).all()
-    if not rows:
+def building_detail(schedule: ScheduleDep, code: str):
+    rooms = [r for r in schedule.rooms if r.building_code == code.upper()]
+    if not rooms:
         raise ApiError(404, "not_found", "No listed rooms in that building.")
-    summary = _building(rows[0][1], len(rows))
-    return s.BuildingDetail(
-        **summary.model_dump(), rooms=[_room(service.room_info(r, b)) for r, b in rows]
-    )
+    return s.BuildingDetail(**_building(rooms).model_dump(), rooms=[_room(r) for r in rooms])
 
 
 @router.get("/rooms", response_model=s.RoomList)
 def rooms(
-    session: SessionDep,
-    _: DatasetDep,
+    schedule: ScheduleDep,
     q: Annotated[str | None, Query(max_length=80)] = None,
     building: Annotated[str | None, Query(max_length=16)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ):
-    statement = service.room_query()
-    if building:
-        statement = statement.where(Building.code == building.upper())
-    for word in (q or "").replace("-", " ").split():
-        statement = statement.where(
-            Building.code.icontains(word, autoescape=True)
-            | Building.name.icontains(word, autoescape=True)
-            | Room.number.icontains(word, autoescape=True)
-        )
-    total = session.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
-    page = session.execute(statement.limit(limit).offset(offset))
+    found = [
+        r
+        for r in schedule.rooms
+        if (not building or r.building_code == building.upper()) and r.matches(q or "")
+    ]
     return s.RoomList(
-        total=total or 0,
+        total=len(found),
         limit=limit,
         offset=offset,
-        results=[_room(service.room_info(r, b)) for r, b in page],
+        results=[_room(r) for r in found[offset : offset + limit]],
     )
 
 
@@ -353,71 +338,39 @@ def _find(day: Day, room_id: str) -> RoomDay:
     return match
 
 
-def _classes(session: Session, dataset: Dataset, room_id: int) -> list[s.ScheduledClass]:
+def _classes(schedule: Schedule, room_id: int) -> list[s.ScheduledClass]:
     """The room's weekly classes, with sections that share a slot counted together."""
-    rows = session.execute(
-        select(Meeting, Section.course_code, Section.title)
-        .join(Section, Meeting.section_id == Section.id)
-        .where(
-            Meeting.room_id == room_id,
-            Meeting.term_id == dataset.term.term_id,
-            Meeting.is_active,
+    return [
+        s.ScheduledClass(
+            weekday=c.weekday,
+            starts_at=c.starts_at,
+            ends_at=c.ends_at,
+            course=c.course,
+            title=c.title,
+            kind=c.kind,
+            section_count=c.section_count,
+            starts_on=c.starts_on,
+            ends_on=c.ends_on,
         )
-        .order_by(
-            Meeting.weekday,
-            Meeting.starts_at,
-            Meeting.ends_at,
-            Section.course_code,
-            Meeting.starts_on,
-            Meeting.ends_on,
-            Meeting.kind,
-        )
-    ).all()
-
-    def slot(row) -> tuple:
-        m = row[0]
-        return (m.weekday, m.starts_at, m.ends_at, row[1], m.starts_on, m.ends_on, m.kind)
-
-    result = []
-    for _, group in groupby(rows, key=slot):
-        items = list(group)
-        m, course, title = items[0]
-        result.append(
-            s.ScheduledClass(
-                weekday=m.weekday,
-                starts_at=m.starts_at,
-                ends_at=m.ends_at,
-                course=course,
-                title=title,
-                kind=m.kind,
-                section_count=len(items),
-                starts_on=m.starts_on,
-                ends_on=m.ends_on,
-            )
-        )
-    return result
+        for c in schedule.classes.get(room_id, ())
+    ]
 
 
 @router.get("/rooms/{room_id}", response_model=s.RoomDetail)
-def room_detail(
-    session: SessionDep, settings: SettingsDep, dataset: DatasetDep, now: NowDep, room_id: str
-):
-    day = service.day_cache.get(session, dataset, now.date())
+def room_detail(settings: SettingsDep, schedule: ScheduleDep, now: NowDep, room_id: str):
+    day = schedule.day(now.date())
     found = _find(day, room_id)
-    all_hours = session.scalars(
-        select(BuildingHours)
-        .where(
-            (BuildingHours.building_id == found.room.building_id)
-            | BuildingHours.building_id.is_(None)
-        )
-        .order_by(BuildingHours.weekday)
-    ).all()
+    all_hours = [
+        h
+        for h in schedule.hours
+        if h.building_id is None or h.building_id == found.room.building_id
+    ]
     own = [h for h in all_hours if h.building_id is not None]
     return s.RoomDetail(
-        meta=_metadata(dataset, day, now, settings),
+        meta=_metadata(schedule.dataset, day, now, settings),
         room=_room(found.room),
         now=_availability(Match(found.room, service.evaluate(day, found, now), None)),
-        week=_classes(session, dataset, found.room.id),
+        week=_classes(schedule, found.room.id),
         hours=[
             s.PublishedHours(
                 weekday=h.weekday,
@@ -435,24 +388,24 @@ def room_detail(
 def room_timeline(
     session: SessionDep,
     settings: SettingsDep,
-    dataset: DatasetDep,
+    schedule: ScheduleDep,
     now: NowDep,
     room_id: str,
     on: Annotated[date | None, Query(alias="date", description="Defaults to today")] = None,
 ):
     wanted = on or now.date()
     check_date(wanted)
-    day = service.day_cache.get(session, dataset, wanted)
+    day = schedule.day(wanted)
     found = _find(day, room_id)
     classes = []
     if not day.calendar.classes_suspended:
         classes = [
             c
-            for c in _classes(session, dataset, found.room.id)
+            for c in _classes(schedule, found.room.id)
             if c.weekday == wanted.weekday() and c.starts_on <= wanted <= c.ends_on
         ]
     return s.Timeline(
-        meta=_metadata(dataset, day, now, settings),
+        meta=_metadata(schedule.dataset, day, now, settings),
         room=_room(found.room),
         date=wanted,
         bookings_checked=found.bookings_checked,
@@ -461,34 +414,65 @@ def room_timeline(
     )
 
 
+def _too_many() -> ApiError:
+    return ApiError(
+        429, "too_many_check_ins", "Too many check-ins from this network. Try again later."
+    )
+
+
 def _limiter(address: str, settings: Settings) -> presence.Limiter:
     return presence.Limiter(address, settings.api_database_url or settings.database_url)
 
 
 def _presence(
-    session: Session, now: datetime, visitor: str | None, response: Response
+    session: Session,
+    check_ins: presence_store.CheckIns | None,
+    now: datetime,
+    visitor: str | None,
+    response: Response,
 ) -> s.Presence:
+    """From the shared store's check-ins if there is a store, or else from the database."""
     response.headers["Cache-Control"] = "no-store"
-    mine = presence.find(session, visitor, now) if visitor else None
+    if check_ins:
+        counts = check_ins.counts(now)
+        mine = check_ins.find(visitor, now) if visitor else None
+    else:
+        counts = presence.counts(session, now)
+        mine = presence.find(session, visitor, now) if visitor else None
     return s.Presence(
         queried_at=now,
-        counts=presence.counts(session, now),
+        counted_at=check_ins.read_at if check_ins else now,
+        counts=counts,
         mine=s.MyCheckIn(**vars(mine)) if mine else None,
     )
 
 
 @router.get("/presence", response_model=s.Presence)
 def get_presence(
-    session: SessionDep, now: NowDep, response: Response, visitor: OptionalVisitorDep = None
+    session: SessionDep,
+    store: StoreDep,
+    now: NowDep,
+    response: Response,
+    address: Annotated[str, Depends(client_address)],
+    settings: SettingsDep,
+    visitor: OptionalVisitorDep = None,
+    since: Annotated[
+        AwareDatetime | None,
+        Query(description="counted_at of the caller's latest change, if recent"),
+    ] = None,
 ):
     """How many students say they are in each room right now."""
-    return _presence(session, now, visitor, response)
+    check_ins = (
+        presence_store.read(store, _limiter(address, settings), now, since) if store else None
+    )
+    return _presence(session, check_ins, now, visitor, response)
 
 
 @router.put("/check-in", response_model=s.Presence)
 def check_in(
     session: SessionDep,
-    dataset: DatasetDep,
+    store: StoreDep,
+    schedule: ScheduleDep,
     now: NowDep,
     visitor: VisitorDep,
     body: s.CheckInRequest,
@@ -497,7 +481,7 @@ def check_in(
     response: Response,
 ):
     """Say you are in a room, leaving any other room. The room must be scheduled free now."""
-    day = service.day_cache.get(session, dataset, now.date())
+    day = schedule.day(now.date())
     found = _find(day, body.room_id)
     current = service.evaluate(day, found, now)
     if current.status is not Status.SCHEDULED_FREE:
@@ -505,20 +489,37 @@ def check_in(
             409, "room_not_free", "You can only check in while a room is scheduled free."
         )
     limiter = _limiter(address, settings)
+    until, check_ins = current.interval_end, None
     try:
-        presence.check_in(session, visitor, found.room.id, now, current.interval_end, limiter)
+        if store:
+            check_ins = presence_store.check_in(store, visitor, found.room, now, until, limiter)
+        else:
+            presence.check_in(session, visitor, found.room.id, now, until, limiter)
     except presence.TooManyCheckInsError as exc:
-        raise ApiError(
-            429, "too_many_check_ins", "Too many check-ins from this network. Try again later."
-        ) from exc
-    return _presence(session, now, visitor, response)
+        raise _too_many() from exc
+    return _presence(session, check_ins, now, visitor, response)
 
 
 @router.delete("/check-in", response_model=s.Presence)
-def check_out(session: SessionDep, now: NowDep, visitor: VisitorDep, response: Response):
+def check_out(
+    session: SessionDep,
+    store: StoreDep,
+    now: NowDep,
+    visitor: VisitorDep,
+    response: Response,
+    address: Annotated[str, Depends(client_address)],
+    settings: SettingsDep,
+):
     """Leave the room you checked in to. Does nothing if you weren't in one."""
-    presence.leave(session, visitor)
-    return _presence(session, now, visitor, response)
+    check_ins = None
+    if store:
+        try:
+            check_ins = presence_store.leave(store, visitor, now, _limiter(address, settings))
+        except presence.TooManyCheckInsError as exc:
+            raise _too_many() from exc
+    else:
+        presence.leave(session, visitor)
+    return _presence(session, check_ins, now, visitor, response)
 
 
 @router.get("/push", response_model=s.PushInfo)
@@ -566,6 +567,7 @@ def unsubscribe(session: SessionDep, body: s.PushEndpoint):
 @router.post("/push-run", include_in_schema=False)
 def push_run(
     session: SessionDep,
+    store: StoreDep,
     settings: SettingsDep,
     now: NowDep,
     authorization: Annotated[str, Header()] = "",
@@ -573,26 +575,40 @@ def push_run(
     """Called by Vercel's scheduler. Checked first, so other callers never reach the database."""
     if not push.authorized(authorization, settings.cron_secret):
         raise ApiError(404, "not_found", "Not Found")
-    dataset = service.load_dataset(session, settings.terpspace_term)
-    day = service.day_cache.get(session, dataset, now.date())
-    return push.run(session, day, now, settings.cron_secret, settings.public_url)
+    # The database is awake for this anyway, so other work that needs it is done now too.
+    schedule = service.schedules.renew(session, store, settings.terpspace_term)
+    counts = push.run(
+        session, schedule.day(now.date()), now, settings.cron_secret, settings.public_url
+    )
+    if store:
+        try:
+            usage.move(session, store)
+        except StoreError:
+            log.warning("usage totals not moved, they stay for the next run")
+    return counts
 
 
 @router.post("/usage", status_code=204)
 def count_usage(
     session: SessionDep,
+    store: StoreDep,
+    schedule: ScheduleDep,
     now: NowDep,
     body: s.UsageEvent,
     address: Annotated[str, Depends(client_address)],
     settings: SettingsDep,
 ):
     """Add to the daily totals. The website never waits for this."""
+    # Unknown names are ignored, so nothing made up by a visitor is stored.
+    codes, slugs = {r.building_code for r in schedule.rooms}, {r.slug for r in schedule.rooms}
     usage.record(
         session,
+        # Alert runs empty the store, so without them the totals go straight to the database.
+        store if push.enabled(settings.cron_secret) else None,
         _limiter(address, settings),
         now,
         later=body.search.later if body.search else None,
         results=body.search.results if body.search else 0,
-        building=body.building,
-        favorite=body.favorite,
+        building=body.building if body.building in codes else None,
+        favorite=body.favorite if body.favorite in slugs else None,
     )

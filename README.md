@@ -51,11 +51,11 @@ counts are samples added for the pictures.
 
 Open a room that is scheduled free and choose **I'm in this room**. No account is needed.
 
-- **One room at a time.** Each browser has one check-in, enforced by the table's primary key.
+- **One room at a time.** Each browser has one check-in, enforced where they are stored.
   Checking in somewhere else moves you.
 - **It ends** when you leave, after two hours, or when the room's free time ends, whichever is
   first.
-- **It never affects availability.** Counts come from their own endpoint and table. "Scheduled
+- **It never affects availability.** Counts come from their own endpoint and are stored apart from the schedule. "Scheduled
   free" still comes only from the class schedule.
 - **You have to be nearby.** The browser compares your location with the building's map point and
   allows 150 metres, plus up to 100 for an unsure reading. Readings vaguer than 200 metres don't
@@ -119,6 +119,7 @@ flowchart LR
   engine --> api[FastAPI]
   api --> web[Next.js site]
   web -- check-ins --> api
+  api <-. check-ins, schedule copy .-> store[(Upstash Redis<br/>optional)]
   live25[25Live bookings<br/>off by default] -.-> ingest
   api -- alerts --> phones[Browser push services]
   osm[OpenStreetMap tiles] --> web
@@ -129,7 +130,11 @@ flowchart LR
   sharply smaller responses are rejected and the previous schedule stays.
 - **The engine** (`backend/app/availability/engine.py`) is pure functions. It splits a day into
   half-open segments, so the timeline and the "free now" answer always agree.
-- **The API** caches each computed day until the next import and never calls upstream sources.
+- **The API** answers from a copy of the term's schedule and never calls upstream sources. During the
+  day a new import reaches every visitor within about 45 minutes.
+- **The optional store** holds check-ins and the schedule copy, so open pages don't keep the database
+  awake. Without it, both come from PostgreSQL. If it fails, rooms still load and student counts are
+  shown as unavailable.
 
 | Part | Built with |
 |---|---|
@@ -193,6 +198,7 @@ Run these in `backend/`:
 | `TERPSPACE_CORS_ORIGINS` | API | Allowed website addresses, comma-separated |
 | `TERPSPACE_STALE_AFTER_HOURS` | API | When to show the old-data notice |
 | `CRON_SECRET` | API | Turns on notifications. A random value of 32 characters or more |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | API | Optional: the Upstash Redis store. `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too |
 | `TERPSPACE_FIXED_NOW` | API | Development only: pin the clock |
 | `NEXT_PUBLIC_API_BASE_URL` | Frontend | API address, if it isn't `localhost:8000` in development or the website's own address in production |
 
@@ -232,7 +238,9 @@ empty in practice.
 - 291 class meetings had no room assigned yet, so results will change before the term.
 - Hours are published for ESJ and Cambridge Community Center. Every other building uses the
   general classroom hours, labelled as unconfirmed.
-- Student counts can be wrong or faked, as described under Check-ins.
+- Student counts can be wrong or faked, as described under Check-ins. A change someone else makes can
+  take up to 45 seconds to show.
+- The Upstash store is tested against a stand-in and a local Redis server, not yet against Upstash.
 - Which rooms are general purpose classrooms isn't public, so some listed rooms may belong to a
   department and be locked.
 - Seats and room features are shown as unknown.
@@ -247,7 +255,8 @@ empty in practice.
 - No accounts and no tracking. Location is optional and never leaves the browser.
 - A check-in stores a hash of a random ID kept in the browser, the room and two times. The ID is
   made on the first check-in. Nothing links it to a name. Ended check-ins are deleted the next time
-  anyone checks in, or by the daily refresh. Room counts are public, so a count of 1 shows that
+  anyone checks in, or by the daily refresh. With the optional store they are kept by Upstash, and
+  deleted at the latest three hours after the last check-in on campus. Room counts are public, so a count of 1 shows that
   someone may be alone.
 - To stop one person inventing a crowd, new check-ins are counted per network for up to an hour,
   under a keyed hash that can't be turned back into an address without the database password. The

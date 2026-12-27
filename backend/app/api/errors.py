@@ -8,7 +8,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
-from app.availability.service import DatasetUnavailableError
+from app.availability.snapshot import DatasetUnavailableError
+from app.store import StoreError
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,10 @@ def install(app: FastAPI) -> None:
             "schedule_unavailable",
             "The class schedule hasn't been loaded, so TerpSpace can't tell which rooms are free.",
         )
+
+    @app.exception_handler(StoreError)
+    def store_error(_: Request, exc: StoreError) -> JSONResponse:
+        return respond(503, "check_ins_unavailable", "Check-ins aren't available right now.")
 
     @app.exception_handler(SQLAlchemyError)
     def database_error(_: Request, exc: SQLAlchemyError) -> JSONResponse:

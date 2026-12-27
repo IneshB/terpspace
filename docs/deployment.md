@@ -1,6 +1,7 @@
 # Deployment
 
-TerpSpace runs as one Vercel project with a Neon database, both on free plans. `vercel.json` defines
+TerpSpace runs as one Vercel project with a Neon database and, optionally, an Upstash store, all on
+free plans. `vercel.json` defines
 two [services](https://vercel.com/docs/services) (in beta on Vercel): the website from `frontend/`
 and the API from `backend/`. They share one address, and everything under `/api/` goes to the API.
 
@@ -68,8 +69,9 @@ in to Vercel.
 - **Deployments:** every push to `main` goes live.
 - **The daily refresh** runs at 09:23 UTC. A failed refresh keeps the existing schedule and fails the
   workflow. Without the secret it skips and leaves a warning.
-- **Notifications** run every 30 minutes from 7 AM to 10 PM through Vercel Schedules (in beta). They
-  do nothing until `CRON_SECRET` is set.
+- **Notifications** run every 30 minutes from 7 AM to 10 PM through Vercel Schedules (in beta). Each
+  run also passes a new schedule and the usage totals between the store and the database. They do
+  nothing until `CRON_SECRET` is set.
 - **Migrations:** the refresh also runs when a push to `main` changes `backend/migrations/`. The new
   API can be live a minute or two before it finishes.
 
@@ -79,10 +81,16 @@ shows a notice once data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by defa
 ## Free plan limits to watch
 
 - **Database hours.** Neon's free plan has 100 compute hours a month, about 400 hours at the
-  smallest size. The database sleeps after 5 minutes without queries, but any open TerpSpace page
-  checks student counts every 30 seconds and keeps it awake. Steady use all day, every day could
-  run out before the month ends. Check usage under **Storage** in Vercel, or slow the checks with
-  `REFRESH_MS` in `frontend/src/components/presence.tsx`.
+  smallest size. The database sleeps after 5 minutes without queries. Without the
+  [check-in store](#check-in-store), any open TerpSpace page keeps it awake, and steady use all day
+  could run out before the month ends. With the store, mostly alert runs and the daily refresh wake
+  it. Check usage under **Storage** in Vercel.
+- **Store commands.** Upstash's free plan has 500,000 commands a month
+  ([billing](https://upstash.com/docs/redis/overall/billing)). Visitors share one reading every 15
+  seconds, so the number of open pages hardly matters. One copy of the API busy 15 hours a day needs
+  an estimated 115,000 a month, and Vercel may run several copies at busy times. A check-in is about
+  9 commands. If the store stops answering, student counts and check-ins are unavailable and rooms
+  still load. What Upstash does at the limit wasn't confirmed.
 - **Region.** The Hobby plan allows one function region. `vercel.json` uses `cle1`. If the database
   is somewhere else, change `regions` to match.
 
@@ -94,10 +102,28 @@ shows a notice once data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by defa
 | `DATABASE_URL` | GitHub Actions secret | The direct string |
 | `API_DATABASE_URL` | Vercel, Production only | Optional, see [Security settings](#security-settings) |
 | `CRON_SECRET` | Vercel, Production only | Optional, see [Notifications](#notifications) |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Vercel, Production only | Optional, added by the Upstash integration, see [Check-in store](#check-in-store) |
 | `BOOKINGS` | GitHub Actions variable | Optional, see [Room bookings](#room-bookings) |
 | `TERPSPACE_TERM` | Vercel, and a GitHub Actions variable | Optional, defaults to `202701` |
 
 Don't set `TERPSPACE_FIXED_NOW`: it freezes the clock.
+
+## Check-in store
+
+Optional. It lets the database sleep while people use the site. Until it is set up, everything uses
+the database.
+
+1. Open [Upstash for Redis on the Vercel Marketplace](https://vercel.com/marketplace/upstash/upstash-kv)
+   and tap **Install**.
+2. Choose the **Free** plan and the region nearest to Ohio. If it offers
+   eviction, leave that off.
+3. Connect it to the `terpspace` project. Tick **Production** only, and leave any prefix empty. This
+   adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` to the project by itself, with a few others that
+   TerpSpace doesn't use.
+4. In **Deployments**, redeploy the newest one.
+5. Open a room page. It should show a student count, not "Student count unavailable".
+
+Check-ins made before the switch aren't moved. To go back, disconnect the store and redeploy.
 
 ## Notifications
 
@@ -119,6 +145,9 @@ The site counts searches in daily totals. To read them, in a phone browser too:
 
 1. In Vercel, open **Storage**, the database, then **Open in Neon**.
 2. Open **SQL Editor**, paste `SELECT * FROM usage_report;` and run it.
+
+With the check-in store, new totals appear here after the next alert run, so by 7 AM for searches made
+at night.
 
 It lists each total for the last 7 days and for all time. For one row per day, use
 `SELECT * FROM usage_counts ORDER BY day DESC, measure, label;`. Opening the room list counts as a
@@ -159,7 +188,7 @@ one that can only read the schedule, change check-ins and notification sign-ups,
 **GitHub.** In **Settings, Advanced Security**, turn on Dependabot alerts and security updates. In
 **Settings, Rules**, add a ruleset for `main` that blocks deletion and force pushes.
 
-**Accounts.** Use two-factor sign-in on GitHub, Vercel and Neon. A GitHub login can publish to the
+**Accounts.** Use two-factor sign-in on GitHub, Vercel, Neon and Upstash. A GitHub login can publish to the
 live site.
 
 ## Hosting somewhere else

@@ -18,7 +18,7 @@ ANA, BEN = "a" * 32, "b" * 32
 
 @pytest.fixture(autouse=True)
 def clean(demo_engine):
-    service.day_cache.clear()
+    service.schedules.clear()
     yield
     app.dependency_overrides.clear()
     with Session(demo_engine) as session:

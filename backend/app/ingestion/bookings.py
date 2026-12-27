@@ -7,7 +7,7 @@ from sqlalchemy import Engine, delete, insert, select, text
 from sqlalchemy.orm import Session
 
 from app.availability.engine import MeetingTime, _merge
-from app.availability.service import load_dataset, room_query
+from app.availability.service import load_schedule
 from app.ingestion.pipeline import ADVISORY_LOCK, IngestionError
 from app.models import Booking, BookingFeed, Meeting
 from app.providers.live25 import Interval, Live25
@@ -61,14 +61,14 @@ def import_bookings(
         raise IngestionError("25Live returned no bookings")
     with Session(engine) as session:
         session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": ADVISORY_LOCK})
-        dataset = load_dataset(session, term_id)
-        ids = {room.slug: room.id for room, _ in session.execute(room_query())}
+        schedule = load_schedule(session, term_id)
+        ids = {room.slug: room.id for room in schedule.rooms}
         covered = {ids[slug] for slug in known if slug in ids}
         previous = session.scalar(select(BookingFeed))
         if not covered or (previous and len(covered) < len(previous.room_ids) * MIN_ROOMS_RETAINED):
             raise IngestionError(f"25Live lists only {len(covered)} of our rooms")
         taken = {ids[slug]: _merge(times) for slug, times in found.items() if slug in ids}
-        matched, classes = _agreement(session, term_id, dataset.term, covered, taken, days)
+        matched, classes = _agreement(session, term_id, schedule.dataset.term, covered, taken, days)
         if classes >= MIN_CLASSES_TO_COMPARE and matched < classes * MIN_AGREEMENT:
             raise IngestionError(f"25Live has only {matched} of {classes} known classes")
         rows = [

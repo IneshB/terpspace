@@ -19,6 +19,26 @@ import type { Presence, RoomAvailability } from "@/lib/types";
 import { ensureVisitorId, visitorId } from "@/lib/visitor";
 
 const REFRESH_MS = 30_000;
+const CHANGED = "terpspace.check-in-changed";
+
+/** Counts are shared for a few seconds, so ask for ones that include a change you just made. */
+function afterMyChange(): string {
+  try {
+    const at = sessionStorage.getItem(CHANGED);
+    const recent = at && Math.abs(Date.now() - Date.parse(at)) < 2 * REFRESH_MS;
+    return recent ? `?since=${encodeURIComponent(at)}` : "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberChange(at: string) {
+  try {
+    sessionStorage.setItem(CHANGED, at);
+  } catch {
+    // Without storage, your own check-in may take a few seconds to show after a reload.
+  }
+}
 
 interface PresenceState {
   /** Null until known, or when it can't be loaded. Never shown as zero. */
@@ -52,7 +72,9 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
     const headers: Record<string, string> = visitor ? { "X-Visitor-Id": visitor } : {};
     if (init?.body) headers["Content-Type"] = "application/json";
     try {
-      setPresence(await request<Presence>(path, controller.signal, { ...init, headers }));
+      const answer = await request<Presence>(path, controller.signal, { ...init, headers });
+      if (init) rememberChange(answer.counted_at);
+      setPresence(answer);
       loadedAt.current = Date.now();
       setError(null);
     } catch (cause) {
@@ -71,7 +93,7 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === "visible" && !changing.current) {
         // Drop counts from before the app was put away, as they are no longer current.
         if (Date.now() - loadedAt.current > 2 * REFRESH_MS) setPresence(null);
-        void send("/presence", visitorId());
+        void send(`/presence${afterMyChange()}`, visitorId());
       }
     };
     refresh();

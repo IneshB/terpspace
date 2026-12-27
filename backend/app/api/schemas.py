@@ -189,6 +189,9 @@ class MyCheckIn(BaseModel):
 
 class Presence(BaseModel):
     queried_at: datetime
+    counted_at: datetime = Field(
+        description="When the counts were read. They can be a few seconds older than the answer."
+    )
     counts: dict[str, int] = Field(
         description="Self-reported check-ins by room id. A missing room has none, which doesn't "
         "mean it is empty."

@@ -44,18 +44,22 @@ class Limiter:
         message = "|".join(map(str, parts)).encode()
         return digest(sha256(self.secret.encode()).digest(), message, "sha256").hex()
 
+    def keys(self, now: datetime, *subjects: tuple) -> list[str]:
+        """One key per subject for this network and hour."""
+        hour = int(now.replace(minute=0, second=0, microsecond=0).timestamp())
+        return [self._hash(hour, _network(self.address), *parts) for parts in subjects]
+
     def count_check_in(self, session: Session, room_id: int, now: datetime) -> None:
         self.count(session, now, (PER_NETWORK,), (PER_NETWORK_AND_ROOM, room_id))
 
     def count(self, session: Session, now: datetime, *limits: tuple) -> None:
         """Use up one of each (limit, *what it applies to), or raise if any has run out."""
         start = now.replace(minute=0, second=0, microsecond=0)
-        hour, network = int(start.timestamp()), _network(self.address)
         # Always in this order, so two requests can't wait on each other.
         for limit, *parts in limits:
             used = session.scalar(
                 insert(CheckInLimit)
-                .values(key=self._hash(hour, network, *parts), used=1, expires_at=start + WINDOW)
+                .values(key=self.keys(now, tuple(parts))[0], used=1, expires_at=start + WINDOW)
                 .on_conflict_do_update(
                     index_elements=[CheckInLimit.key], set_={"used": CheckInLimit.used + 1}
                 )

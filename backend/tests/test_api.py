@@ -21,6 +21,8 @@ def use(engine, now: str = f"{WED}T10:30") -> TestClient:
         with Session(engine) as s:
             yield s
 
+    # Tests change the database between calls, so each starts without a copy.
+    service.schedules.clear()
     app.dependency_overrides[get_session] = session
     app.dependency_overrides[get_settings] = lambda: Settings(terpspace_fixed_now=now)
     return TestClient(app, raise_server_exceptions=False)
@@ -28,7 +30,7 @@ def use(engine, now: str = f"{WED}T10:30") -> TestClient:
 
 @pytest.fixture(autouse=True)
 def clean():
-    service.day_cache.clear()
+    service.schedules.clear()
     yield
     app.dependency_overrides.clear()
 
@@ -247,15 +249,14 @@ def test_unknown_room_and_route(api):
     assert error(api.get("/nope")) == (404, "not_found")
 
 
-def test_repeat_requests_do_not_reload_the_schedule(api, demo_engine):
+def test_repeat_requests_do_not_use_the_database(api, demo_engine):
     free_at(api)
     statements = []
     event.listen(
         demo_engine, "before_cursor_execute", lambda *args: statements.append(args[2].lower())
     )
     free_at(api, min_minutes=30)
-    assert statements
-    assert not any("from meetings" in s for s in statements)
+    assert statements == []
 
 
 def test_no_import_is_an_error_not_an_empty_list(engine):
