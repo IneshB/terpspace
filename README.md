@@ -252,7 +252,8 @@ empty in practice.
 - To stop one person inventing a crowd, new check-ins are counted per network for up to an hour,
   under a keyed hash that can't be turned back into an address without the database password. The
   app never stores addresses itself. The hosting company handles them to deliver pages.
-- Favorites stay in the browser. If you turn on notifications, the server stores the list with the
+- Favorites stay in the browser. Safari on an iPhone or iPad can erase them after a week without a
+  visit, so the first star there shows a tip to use the home screen app, which keeps its own list. If you turn on notifications, the server stores the list with the
   browser's push address and keys, not linked to a check-in or a name. Alerts pass through Apple,
   Google, Mozilla or Microsoft, encrypted so they can't read them.
 - The map page loads pictures from OpenStreetMap, which sees your network address, this site's

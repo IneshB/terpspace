@@ -632,3 +632,45 @@ test("a site that can't count still works, and an opt-out is respected", async (
   await page.waitForTimeout(2500);
   expect(asked).toBe(1);
 });
+
+test("Safari on an iPhone explains once how to keep favorites", async ({ browser }) => {
+  const tip = "Want to keep your favorites?";
+  const star = (page: Page) => page.getByRole("button", { name: /^Favorite / }).first();
+  const context = await browser.newContext(devices["iPhone 15"]);
+  const page = await context.newPage();
+  await page.goto("/");
+  await expect(cards(page).first()).toBeVisible();
+  await expect(page.getByText(tip)).toHaveCount(0);
+  await star(page).click();
+  await expect(page.getByRole("status").filter({ hasText: tip })).toBeInViewport();
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await page.getByRole("status").getByRole("button", { name: "Close this tip" }).click();
+  await expect(page.getByText(tip)).toHaveCount(0);
+  await star(page).click();
+  await star(page).click();
+  await expect(star(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(tip)).toHaveCount(0);
+  await context.close();
+
+  // Not in the home screen app, in Chrome on an iPhone, or on Android.
+  const chrome = devices["iPhone 15"].userAgent.replace(/Version\/\S+/, "CriOS/140.0.0.0");
+  for (const [userAgent, installed] of [
+    [devices["iPhone 15"].userAgent, true],
+    [chrome, false],
+    [devices["Pixel 7"].userAgent, false],
+  ] as const) {
+    const other = await browser.newContext({ userAgent });
+    const view = await other.newPage();
+    if (installed) {
+      await view.addInitScript(() =>
+        Object.defineProperty(navigator, "standalone", { value: true }),
+      );
+    }
+    await view.goto("/");
+    await star(view).click();
+    await expect(star(view)).toHaveAttribute("aria-pressed", "true");
+    await expect(view.getByText(tip)).toHaveCount(0);
+    await other.close();
+  }
+});

@@ -13,3 +13,13 @@ export function phoneKind(): "apple" | "android" | null {
   const pad = /Macintosh/.test(agent) && navigator.maxTouchPoints > 1;
   return pad || /iPhone|iPad|iPod/.test(agent) ? "apple" : null;
 }
+
+/** Safari on an iPhone or iPad. Other browsers there add their own name, or leave out Safari's. */
+export function inMobileSafari(): boolean {
+  const agent = navigator.userAgent;
+  return (
+    phoneKind() === "apple" &&
+    /Version\/.*Safari\//.test(agent) &&
+    !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo/.test(agent)
+  );
+}

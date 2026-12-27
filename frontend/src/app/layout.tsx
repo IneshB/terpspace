@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Archivo } from "next/font/google";
 import { Footer, Header } from "@/components/chrome";
 import { PushSync } from "@/components/favorites";
+import { FavoritesTip } from "@/components/favorites-tip";
 import { PresenceProvider } from "@/components/presence";
 import "./globals.css";
 
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <main id="main">{children}</main>
         </PresenceProvider>
         <PushSync />
+        <FavoritesTip />
         <Footer />
       </body>
     </html>

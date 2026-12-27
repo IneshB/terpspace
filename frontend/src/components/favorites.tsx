@@ -9,6 +9,7 @@ import { sync } from "@/lib/push";
 import type { AvailabilityList } from "@/lib/types";
 import { count } from "@/lib/usage";
 import { Band, Body } from "./chrome";
+import { announceStar } from "./favorites-tip";
 import { NotificationPanel } from "./notifications";
 import { RoomCard } from "./room-card";
 import { ErrorPanel, Notices } from "./ui";
@@ -31,7 +32,10 @@ export function FavoriteButton({ roomId, label }: { roomId: string; label?: bool
         onClick={() => {
           const done = toggleFavorite(roomId);
           setFull(!done);
-          if (done && !saved) count({ favorite: roomId });
+          if (done && !saved) {
+            announceStar();
+            count({ favorite: roomId });
+          }
         }}
       >
         <Star
