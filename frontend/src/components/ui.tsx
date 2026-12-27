@@ -11,6 +11,40 @@ export function RoomName({ room }: { room: Room }) {
   );
 }
 
+const DOUBTS: Record<NonNullable<Room["doubt"]>, { short: string; long: string }> = {
+  mostly_labs: { short: "mostly labs", long: "Most of its classes are labs, so it may be a lab." },
+  few_classes: {
+    short: "few classes",
+    long: "Only one or two classes a week meet here, so it may be a department room.",
+  },
+  one_department: {
+    short: "one department",
+    long: "Its few classes are all from one department, so it may be that department's own room.",
+  },
+};
+
+/** Marks a room students may not be able to use. A guess, so it never says they can't. */
+export function DoubtLabel({ room, explain }: { room: Room; explain?: boolean }) {
+  if (!room.doubt) return null;
+  const { short, long } = DOUBTS[room.doubt];
+  const label = (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-control px-2.5 py-0.5 text-sm font-semibold">
+      <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-now" />
+      May not be usable{!explain && `: ${short}`}
+    </span>
+  );
+  if (!explain) return <p className="mt-3">{label}</p>;
+  return (
+    <div className="rounded-2xl bg-panel p-4 text-sm shadow-xs">
+      <p>{label}</p>
+      <p className="mt-2 max-w-[60ch]">
+        {long} It could be locked or kept for certain students. This is a guess from the class
+        schedule, so check the door before you plan on it.
+      </p>
+    </div>
+  );
+}
+
 export function Message({ children }: { children: ReactNode }) {
   return (
     <div className="flex gap-2 text-sm">

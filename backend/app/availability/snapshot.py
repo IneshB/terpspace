@@ -18,6 +18,7 @@ from app.models import (
     Building,
     BuildingHours,
     CalendarException,
+    ClosedDay,
     IngestionRun,
     Meeting,
     Room,
@@ -26,7 +27,7 @@ from app.models import (
 )
 
 # Part of the stored key. Change it with the layout below, so old copies are ignored.
-VERSION = 1
+VERSION = 2
 
 
 class DatasetUnavailableError(RuntimeError):
@@ -75,6 +76,8 @@ def read(session: Session, term_id: str) -> dict:
             "unassigned": run.stats.get("meetings_room_tba", 0),
         },
         "term": [term.id, term.name, _plain(term.starts_on), _plain(term.ends_on)],
+        # First, because the first match counts: a snow day in finals week is a closure.
+        "closed": _rows(session.execute(select(ClosedDay.name, ClosedDay.day))),
         "periods": _rows(
             session.execute(
                 select(
@@ -101,7 +104,6 @@ def read(session: Session, term_id: str) -> dict:
                     Room.room_type,
                     Room.capacity,
                     Room.features,
-                    Room.weekly_slots,
                 )
                 .join(Building, Room.building_id == Building.id)
                 .where(listed)

@@ -161,6 +161,14 @@ def check_in(
     return _keep(store, reply)
 
 
+def count(store: Store, limiter: Limiter, now: datetime, limit: int, *parts: str) -> None:
+    """Use up one of this network's hourly limit for something, or raise."""
+    key = f"{PREFIX}limit:{limiter.keys(now, parts)[0]}"
+    used, _ = store.run_all(["INCR", key], ["EXPIRE", key, int(WINDOW.total_seconds())])
+    if used > limit:
+        raise TooManyCheckInsError
+
+
 def leave(store: Store, visitor: str, now: datetime, limiter: Limiter) -> CheckIns:
     if not _allowed(limiter, now):
         raise TooManyCheckInsError

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     terpspace_stale_after_hours: int = 48
     terpspace_fixed_now: datetime | None = None
     vercel: bool = False
+    # Room bookings in the daily refresh: "on" imports them, "off" deletes them, blank does neither.
+    bookings: str = ""
     # Optional: a shared store, so open pages don't keep the database awake. See app/store.py.
     # Vercel's Upstash integration adds the first pair by itself.
     kv_rest_api_url: str = ""

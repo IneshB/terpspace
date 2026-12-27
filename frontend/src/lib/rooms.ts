@@ -70,7 +70,7 @@ export function selectRooms(items: RoomAvailability[], filters: Filters): Listed
     a.room.building.name.localeCompare(b.room.building.name) ||
     a.room.number.localeCompare(b.room.number);
   const byLength = (a: Listed, b: Listed) =>
-    Number(a.room.rarely_scheduled) - Number(b.room.rarely_scheduled) ||
+    Number(a.room.doubt !== null) - Number(b.room.doubt !== null) ||
     Date.parse(a.next_free_start ?? a.at) - Date.parse(b.next_free_start ?? b.at) ||
     b.available_minutes - a.available_minutes ||
     byName(a, b);

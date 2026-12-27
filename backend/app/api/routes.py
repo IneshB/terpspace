@@ -4,16 +4,20 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import AwareDatetime
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from app import presence, presence_store, push, usage
+from app import presence, presence_store, push, refresh, usage
 from app.api import schemas as s
 from app.api.errors import ApiError
 from app.availability import service
 from app.availability.engine import Access, Status
 from app.availability.service import Dataset, Day, Match, RoomDay, RoomInfo, Schedule
 from app.config import Settings, get_settings
-from app.db import get_session
+from app.db import get_engine, get_session
+from app.ingestion.pipeline import IngestionError, safe_message
+from app.providers.base import ProviderError, ScheduleProvider
+from app.providers.umdio import UmdioProvider
 from app.store import Store, StoreError, get_store
 from app.timeutils import CAMPUS_TZ, NonexistentLocalTimeError, localize
 
@@ -35,6 +39,10 @@ def campus_now(settings: SettingsDep) -> datetime:
 
 def get_schedule(session: SessionDep, store: StoreDep, settings: SettingsDep) -> Schedule:
     return service.schedules.get(session, store, settings.terpspace_term)
+
+
+def get_provider() -> ScheduleProvider:
+    return UmdioProvider()
 
 
 NowDep = Annotated[datetime, Depends(campus_now)]
@@ -175,7 +183,7 @@ def _room(room: RoomInfo) -> s.RoomSummary:
         room_type=room.room_type,
         capacity=room.capacity,
         features=list(room.features) if room.features else None,
-        rarely_scheduled=room.rarely_scheduled,
+        doubt=room.doubt,
     )
 
 
@@ -184,8 +192,8 @@ def _availability(match: Match) -> s.RoomAvailability:
     flags: list[s.Flag] = []
     if result.access is not Access.BUILDING_HOURS:
         flags.append("access_not_confirmed")
-    if match.room.rarely_scheduled:
-        flags.append("rarely_scheduled")
+    if match.room.doubt:
+        flags.append("may_not_be_usable")
     return s.RoomAvailability(
         room=_room(match.room),
         distance_meters=match.distance_meters,
@@ -420,6 +428,12 @@ def _too_many() -> ApiError:
     )
 
 
+def _too_many_subscriptions() -> ApiError:
+    return ApiError(
+        429, "too_many_subscriptions", "Too many requests from this network. Try again later."
+    )
+
+
 def _limiter(address: str, settings: Settings) -> presence.Limiter:
     return presence.Limiter(address, settings.api_database_url or settings.database_url)
 
@@ -553,14 +567,31 @@ def subscribe(
     except push.InvalidSubscriptionError as exc:
         raise ApiError(422, "invalid_request", "That isn't a usable subscription.") from exc
     except presence.TooManyCheckInsError as exc:
-        raise ApiError(
-            429, "too_many_subscriptions", "Too many requests from this network. Try again later."
-        ) from exc
+        raise _too_many_subscriptions() from exc
 
 
 @router.delete("/push-subscription", status_code=204)
-def unsubscribe(session: SessionDep, body: s.PushEndpoint):
+def unsubscribe(
+    session: SessionDep,
+    store: StoreDep,
+    now: NowDep,
+    body: s.PushEndpoint,
+    address: Annotated[str, Depends(client_address)],
+    settings: SettingsDep,
+):
     """Stop alerts and delete the subscription."""
+    limiter, limit = _limiter(address, settings), (push.PER_NETWORK, "push off")
+    try:
+        try:
+            # In the store if there is one, so refusing doesn't wake the database.
+            if store:
+                presence_store.count(store, limiter, now, *limit)
+            else:
+                limiter.count(session, now, limit)
+        except StoreError:
+            limiter.count(session, now, limit)
+    except presence.TooManyCheckInsError as exc:
+        raise _too_many_subscriptions() from exc
     push.unsubscribe(session, body.endpoint)
 
 
@@ -586,6 +617,27 @@ def push_run(
         except StoreError:
             log.warning("usage totals not moved, they stay for the next run")
     return counts
+
+
+@router.post("/refresh", include_in_schema=False)
+def refresh_schedule(
+    session: SessionDep,
+    store: StoreDep,
+    settings: SettingsDep,
+    engine: Annotated[Engine, Depends(get_engine)],
+    provider: Annotated[ScheduleProvider, Depends(get_provider)],
+    authorization: Annotated[str, Header()] = "",
+) -> dict[str, str]:
+    """Called by Vercel's scheduler every morning. Uses the owner's login, as it writes classes."""
+    if not push.authorized(authorization, settings.cron_secret):
+        raise ApiError(404, "not_found", "Not Found")
+    try:
+        result = refresh.run(
+            engine, session, store, provider, settings.terpspace_term, settings.bookings
+        )
+    except (IngestionError, ProviderError) as exc:
+        raise ApiError(502, "refresh_failed", safe_message(exc)) from exc
+    return {"result": result}
 
 
 @router.post("/usage", status_code=204)

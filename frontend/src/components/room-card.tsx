@@ -3,7 +3,7 @@ import { formatDistance, isFree, type Listed } from "@/lib/rooms";
 import { formatDuration, formatTime, minutesBetween, wallMinutes } from "@/lib/time";
 import { FavoriteButton } from "./favorites";
 import { HeadCount } from "./presence";
-import { RoomName } from "./ui";
+import { DoubtLabel, RoomName } from "./ui";
 
 const DAY_START = 7 * 60;
 const DAY_LENGTH = 15 * 60;
@@ -72,9 +72,7 @@ export function RoomCard({
           <span className="shrink-0 text-sm text-muted">{formatDuration(minutes)}</span>
         </p>
         <DayStrip start={start} end={end} at={item.at} />
-        {room.rarely_scheduled && (
-          <p className="mt-3 text-sm text-muted">May be a department room</p>
-        )}
+        <DoubtLabel room={room} />
       </div>
     </li>
   );

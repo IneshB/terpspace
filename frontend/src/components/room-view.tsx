@@ -20,7 +20,7 @@ import { Band, Body } from "./chrome";
 import { DayTimeline } from "./day-timeline";
 import { FavoriteButton } from "./favorites";
 import { CheckInPanel } from "./presence";
-import { ErrorPanel, Message, Notices, RoomName } from "./ui";
+import { DoubtLabel, ErrorPanel, Message, Notices, RoomName } from "./ui";
 
 function statusText(now: RoomAvailability): string {
   const taken = now.occupied_by === "booking" ? "Booked" : "In class";
@@ -113,7 +113,6 @@ export function RoomView({ roomId }: { roomId: string }) {
   const facts = [
     room.capacity !== null && `${room.capacity} seats`,
     ...(room.features ?? []),
-    room.rarely_scheduled && "Rarely has classes, so it may be a department room",
   ].filter(Boolean);
 
   return (
@@ -135,6 +134,7 @@ export function RoomView({ roomId }: { roomId: string }) {
       </Band>
       <Body>
         <div className="space-y-4">
+          <DoubtLabel room={room} explain />
           <CheckInPanel now={now} />
           <Notices
             items={meta.warnings.filter(

@@ -17,8 +17,10 @@ from app.availability import service
 from app.config import Settings, get_settings
 from app.main import app
 from app.models import CheckInLimit, PushSubscription
+from app.store import get_store
 from app.timeutils import CAMPUS_TZ
 from tests.test_api import WED, error, use
+from tests.upstash import Upstash
 
 SECRET = "test-only-secret-that-is-long-enough"
 BROWSER = ec.generate_private_key(ec.SECP256R1())
@@ -240,3 +242,24 @@ def test_the_signing_key_is_stable_and_not_the_secret():
     assert push.public_key(SECRET) == push.public_key(SECRET)
     assert push.public_key(SECRET) != push.public_key(SECRET + "2")
     assert len(base64.urlsafe_b64decode(push.public_key(SECRET) + "=")) == 65
+
+
+@pytest.mark.parametrize("with_store", [False, True])
+def test_turning_off_has_an_hourly_limit(demo_engine, monkeypatch, with_store):
+    monkeypatch.setattr(push, "PER_NETWORK", 2)
+    upstash = Upstash()
+    api = client(demo_engine)
+    app.dependency_overrides[get_store] = lambda: upstash.store() if with_store else None
+
+    def stop() -> int:
+        return api.request(
+            "DELETE", "/api/v1/push-subscription", json={"endpoint": ENDPOINT}
+        ).status_code
+
+    assert [stop() for _ in range(3)] == [204, 204, 429]
+    if with_store:
+        # Refused without waking the database. If the store fails, the database counts.
+        with Session(demo_engine) as session:
+            assert session.scalar(select(CheckInLimit)) is None
+        upstash.down = True
+        assert stop() == 204

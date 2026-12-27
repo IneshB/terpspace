@@ -1,0 +1,60 @@
+name: Close or reopen a day
+
+# For snow days and other closures the calendar doesn't know. See docs/deployment.md.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [close, reopen]
+        default: close
+      day:
+        description: today, tomorrow or a date like 2027-02-10
+        default: today
+        required: true
+      reason:
+        description: Shown to visitors, such as Snow day
+        default: Snow day
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-schedule
+  cancel-in-progress: false
+
+jobs:
+  set:
+    # Only main, so a branch can't run changed code next to the database password.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TERPSPACE_TERM: ${{ vars.TERPSPACE_TERM || '202701' }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: false }
+      - run: uv sync --locked --no-dev
+      - env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ACTION: ${{ inputs.action }}
+          DAY: ${{ inputs.day }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          # So a failure isn't hidden by tee.
+          set -o pipefail
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::The DATABASE_URL repository secret is not set. See docs/deployment.md."
+            exit 1
+          fi
+          if [ "$ACTION" = reopen ]; then
+            uv run --no-dev python -m app.cli reopen-day "$DAY" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            uv run --no-dev python -m app.cli close-day "$DAY" --reason="$REASON" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

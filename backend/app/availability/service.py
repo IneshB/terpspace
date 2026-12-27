@@ -8,8 +8,10 @@ import logging
 import math
 import zlib
 from collections import OrderedDict, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from enum import StrEnum
 from threading import Lock
 from time import monotonic
 
@@ -31,7 +33,9 @@ from app.store import PREFIX, Store, StoreError
 from app.timeutils import CAMPUS_TZ, end_of_day, start_of_day
 
 log = logging.getLogger(__name__)
-RARELY_SCHEDULED_SLOTS = 2
+# Signs that a room belongs to one department or is a lab. See RoomInfo.doubt.
+VERY_FEW_CLASSES = 2
+FEW_CLASSES = 5
 CACHED_DAYS = 32
 # How long this process answers from memory before looking for a newer copy.
 CHECK_EVERY = timedelta(minutes=10)
@@ -67,6 +71,12 @@ class Dataset:
         return not self.is_demo and now - self.data_as_of > timedelta(hours=max_age_hours)
 
 
+class Doubt(StrEnum):
+    MOSTLY_LABS = "mostly_labs"
+    FEW_CLASSES = "few_classes"
+    ONE_DEPARTMENT = "one_department"
+
+
 @dataclass(frozen=True)
 class RoomInfo:
     # In the order snapshot.read lists them.
@@ -81,11 +91,9 @@ class RoomInfo:
     room_type: str | None
     capacity: int | None
     features: tuple[str, ...] | None
-    weekly_slots: int
-
-    @property
-    def rarely_scheduled(self) -> bool:
-        return self.weekly_slots <= RARELY_SCHEDULED_SLOTS
+    # Why students may not be able to use the room, guessed from its classes. No source says which
+    # rooms are open to everyone, so this is never shown as a fact.
+    doubt: Doubt | None
 
     def matches(self, query: str) -> bool:
         text = f"{self.building_code} {self.building_name} {self.number}".casefold()
@@ -156,6 +164,20 @@ def _time(text: str | None) -> time | None:
     return time.fromisoformat(text) if text else None
 
 
+def _doubt(classes: Sequence[ClassSlot]) -> Doubt | None:
+    slots = {(c.weekday, c.starts_at, c.ends_at) for c in classes}
+    labs = {(c.weekday, c.starts_at, c.ends_at) for c in classes if c.kind == "lab"}
+    # Course codes start with a four-letter subject, as in CMSC131.
+    subjects = {c.course[:4] for c in classes}
+    if len(labs) * 2 >= len(slots):
+        return Doubt.MOSTLY_LABS
+    if len(slots) <= VERY_FEW_CLASSES:
+        return Doubt.FEW_CLASSES
+    if len(slots) <= FEW_CLASSES and len(subjects) == 1:
+        return Doubt.ONE_DEPARTMENT
+    return None
+
+
 class Schedule:
     """Everything known about one term. Never changes, apart from the days it has worked out."""
 
@@ -171,6 +193,10 @@ class Schedule:
                 date.fromisoformat(starts_on),
                 date.fromisoformat(ends_on),
                 tuple(
+                    SpecialPeriod(DayKind.CLOSURE, n, date.fromisoformat(d), date.fromisoformat(d))
+                    for n, d in data["closed"]
+                )
+                + tuple(
                     SpecialPeriod(DayKind(k), n, date.fromisoformat(a), date.fromisoformat(b))
                     for k, n, a, b in data["periods"]
                 ),
@@ -188,10 +214,6 @@ class Schedule:
             )
             if feed
             else None,
-        )
-        self.rooms = tuple(
-            RoomInfo(*row[:10], tuple(row[10]) if row[10] else None, row[11])
-            for row in data["rooms"]
         )
         self.hours = tuple(
             HoursRow(building, weekday, _time(a), _time(b), _day(c), _day(d), confidence, source)
@@ -213,6 +235,12 @@ class Schedule:
                     count,
                 )
             )
+        self.rooms = tuple(
+            RoomInfo(
+                *row[:10], tuple(row[10]) if row[10] else None, _doubt(self.classes.get(row[0], ()))
+            )
+            for row in data["rooms"]
+        )
         self._bookings: dict[int, list[tuple[datetime, datetime]]] = defaultdict(list)
         for room, start, end in data["bookings"]:
             self._bookings[room].append(
@@ -274,8 +302,7 @@ class ScheduleCache:
         self._lock = Lock()
 
     def get(self, session: Session, store: Store | None, term_id: str) -> Schedule:
-        # The addresses keep separate databases apart.
-        key = (str(session.get_bind().url), store.url if store else None, term_id)
+        key = self._key(session, store, term_id)
         # One request looks for a new copy while the others wait for it.
         with self._lock:
             held = self._held.get(key)
@@ -292,7 +319,7 @@ class ScheduleCache:
         if kept and datetime.now(UTC) - kept.read_at < MAX_AGE:
             return kept
         try:
-            return self.renew(session, store, term_id)
+            return self._read(session, store, term_id)
         except SQLAlchemyError:
             # An older copy still says when it was read, and gets the old-data notice in time.
             if older := kept or held:
@@ -300,8 +327,20 @@ class ScheduleCache:
                 return older
             raise
 
+    @staticmethod
+    def _key(session: Session, store: Store | None, term_id: str) -> tuple:
+        # The addresses keep separate databases apart.
+        return str(session.get_bind().url), store.url if store else None, term_id
+
     def renew(self, session: Session, store: Store | None, term_id: str) -> Schedule:
-        """Read the database and replace the stored copy."""
+        """Read the database and replace the copies here and in the store."""
+        schedule = self._read(session, store, term_id)
+        with self._lock:
+            self._held[self._key(session, store, term_id)] = (monotonic(), schedule)
+        return schedule
+
+    @staticmethod
+    def _read(session: Session, store: Store | None, term_id: str) -> Schedule:
         data = snapshot.read(session, term_id)
         if store:
             try:
@@ -389,7 +428,7 @@ def find_rooms(
         name = (room.building_name, room.number)
         # Rooms with one or two classes a week are often department rooms, so they
         # follow regular classrooms instead of topping the list with all-day gaps.
-        longest = (room.rarely_scheduled, -result.available_minutes, *name)
+        longest = (room.doubt is not None, -result.available_minutes, *name)
         if sort == "nearest":
             far = match.distance_meters is None
             return (occupied, far, match.distance_meters or 0, wait, *longest)

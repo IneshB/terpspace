@@ -61,7 +61,7 @@ function room(id: string, changes: Partial<RoomAvailability> = {}, rare = false)
       room_type: null,
       capacity: null,
       features: null,
-      rarely_scheduled: rare,
+      doubt: rare ? "few_classes" : null,
     },
     at: "2027-02-03T10:30:00-05:00",
     status: "scheduled_free",
@@ -105,7 +105,7 @@ describe("selectRooms", () => {
     room("AVW-9999", { available_minutes: 600 }, true),
   ];
 
-  it("sorts by free time with rarely used rooms last", () => {
+  it("sorts by free time with rooms that may not be usable last", () => {
     expect(ids(items)).toEqual(["ESJ-2208", "TYD-0130", "AVW-9999"]);
   });
 

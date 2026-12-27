@@ -1,13 +1,15 @@
 import logging
 import time
+from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
 
+from app import push
 from app.api import errors
-from app.api.routes import SessionDep, router
+from app.api.routes import SessionDep, SettingsDep, router
 from app.config import get_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -66,7 +68,14 @@ async def guard_and_log(request: Request, call_next):
 
 
 @app.get("/api/health")
-def health(session: SessionDep) -> dict[str, str]:
-    """Healthy means the database answers. See /api/v1/metadata for data freshness."""
+def health(
+    session: SessionDep, settings: SettingsDep, authorization: Annotated[str, Header()] = ""
+) -> dict[str, str]:
+    """Whether the API runs. See /api/v1/metadata for data freshness.
+
+    Only the site owner's secret also checks the database, so visitors can't keep it awake.
+    """
+    if not push.authorized(authorization, settings.cron_secret):
+        return {"status": "ok"}
     session.execute(text("SELECT 1"))
-    return {"status": "ok"}
+    return {"status": "ok", "database": "ok"}

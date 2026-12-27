@@ -56,7 +56,8 @@ The string contains the database password. Paste it only into GitHub's secret fo
 Use the address under **Domains** in the Vercel project. Other generated addresses ask visitors to log
 in to Vercel.
 
-- `/api/health` returns `{"status":"ok"}`.
+- `/api/health` returns `{"status":"ok"}`. This only shows that the API runs. It checks the database
+  too when sent `Authorization: Bearer` with `CRON_SECRET`, so visitors can't keep the database awake.
 - `/api/v1/metadata` shows `"is_demo": false` and `"is_stale": false`.
 - `/?date=2027-02-03&time=10:30` lists rooms. Before January 27, 2027 the home page has no classes
   to check for "now" and offers the first class day instead.
@@ -67,15 +68,21 @@ in to Vercel.
 ## What runs by itself
 
 - **Deployments:** every push to `main` goes live.
-- **The daily refresh** runs at 09:23 UTC. A failed refresh keeps the existing schedule and fails the
-  workflow. Without the secret it skips and leaves a warning.
+- **The daily refresh** runs through Vercel Schedules at about 5:10 AM, once `CRON_SECRET` is set. Vercel
+  [doesn't retry failed runs](https://vercel.com/docs/schedules/concepts), so a second one at about
+  6:10 AM acts only if the first didn't work. A failed refresh keeps the existing schedule.
+- **The backup** is the `Refresh schedule` workflow on GitHub, later each day. It acts only if there
+  was no refresh in the last 20 hours. It also loads the schedule for the first time and can be run by
+  hand.
 - **Notifications** run every 30 minutes from 7 AM to 10 PM through Vercel Schedules (in beta). Each
   run also passes a new schedule and the usage totals between the store and the database. They do
   nothing until `CRON_SECRET` is set.
 - **Migrations:** the refresh also runs when a push to `main` changes `backend/migrations/`. The new
   API can be live a minute or two before it finishes.
 
-GitHub pauses scheduled workflows in public repositories after 60 days without activity. The site
+GitHub pauses scheduled workflows in public repositories after 60 days without activity, which stops
+only the backup. Vercel's docs mention no such pause for its schedules, and the free plan allows
+[5,000 runs a month](https://vercel.com/docs/schedules/limits), of which this uses about 1,000. The site
 shows a notice once data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by default).
 
 ## Free plan limits to watch
@@ -103,7 +110,7 @@ shows a notice once data is older than `TERPSPACE_STALE_AFTER_HOURS` (48 by defa
 | `API_DATABASE_URL` | Vercel, Production only | Optional, see [Security settings](#security-settings) |
 | `CRON_SECRET` | Vercel, Production only | Optional, see [Notifications](#notifications) |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Vercel, Production only | Optional, added by the Upstash integration, see [Check-in store](#check-in-store) |
-| `BOOKINGS` | GitHub Actions variable | Optional, see [Room bookings](#room-bookings) |
+| `BOOKINGS` | Vercel, Production only | Optional, see [Room bookings](#room-bookings) |
 | `TERPSPACE_TERM` | Vercel, and a GitHub Actions variable | Optional, defaults to `202701` |
 
 Don't set `TERPSPACE_FIXED_NOW`: it freezes the clock.
@@ -139,6 +146,24 @@ on again. To stop all alerts, delete the variable and redeploy.
 Each run wakes the database for about 5 minutes, or roughly 20 of the 100 free compute hours a month
 at the smallest size.
 
+## Snow days and other closures
+
+The site only knows closures that are in the calendar. To mark another one, in a phone browser too:
+
+1. Open [Close or reopen a day](https://github.com/IneshB/terpspace/actions/workflows/closed-day.yml) on
+   GitHub and tap **Run workflow**. A bookmark helps.
+2. Leave **close** selected. For the day, type `today`, `tomorrow` or a date like `2027-02-10`. The reason
+   is shown to visitors.
+3. Tap the green **Run workflow** and wait for the tick.
+
+That day then lists no free rooms, takes no check-ins and sends no alerts, and says the university is
+closed. During the day it reaches the site within about an hour. One set overnight shows by about
+7:30 AM. To make it faster, open the project's **Schedules** in Vercel, select
+`favorite-room-alerts` and choose **Run Schedule**: the site follows within 10 minutes.
+
+To undo it, run it again with **reopen** and the same day. Daily refreshes keep closed days. The list of
+closed days appears in the run's summary, which is public like the repository.
+
 ## Usage totals
 
 The site counts searches in daily totals. To read them, in a phone browser too:
@@ -156,14 +181,14 @@ search, and your own visits are included.
 ## Room bookings
 
 The import from 25Live is off. No published rule was found that allows or forbids automated reading,
-so ask the university first. Then add a repository **variable** (not a secret) on GitHub under
-**Settings, Secrets and variables, Actions, Variables**:
+so ask the university first. Then add an environment variable in Vercel, for **Production** only, and
+redeploy:
 
 - `BOOKINGS` set to `on` imports the next two weeks with each daily refresh, in three requests.
 - `BOOKINGS` set to `off` deletes the stored bookings at the next refresh and stops importing.
 
-Run **Refresh schedule** to apply a change at once. A failed or doubtful import fails the workflow and
-keeps the last good bookings.
+To apply a change at once, run `daily-refresh` under **Schedules** in Vercel, at least 3 hours after the
+last refresh. A failed or doubtful import fails the run and keeps the last good bookings.
 
 ## Security settings
 

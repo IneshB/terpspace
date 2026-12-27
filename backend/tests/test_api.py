@@ -92,11 +92,14 @@ def test_results_carry_evidence_and_uncertainty(api):
         )
 
 
-def test_longest_first_with_rarely_scheduled_rooms_last(api):
+def test_longest_first_with_doubtful_rooms_last(api):
     results = free_at(api, limit=1000)["results"]
-    keys = [(r["room"]["rarely_scheduled"], -r["available_minutes"]) for r in results]
+    keys = [(r["room"]["doubt"] is not None, -r["available_minutes"]) for r in results]
     assert keys == sorted(keys)
-    assert any(r["room"]["rarely_scheduled"] for r in results)
+    assert any(r["room"]["doubt"] for r in results)
+    assert all(
+        (r["room"]["doubt"] is not None) == ("may_not_be_usable" in r["flags"]) for r in results
+    )
 
 
 def test_minimum_duration(api):
@@ -268,10 +271,15 @@ def test_no_import_is_an_error_not_an_empty_list(engine):
 
 def test_database_failure_is_reported():
     api = use(make_engine("postgresql+psycopg://nobody:hidden@localhost:1/none"))
+    app.dependency_overrides[get_settings] = lambda: Settings(cron_secret="s" * 40)
+    owner = {"Authorization": f"Bearer {'s' * 40}"}
     for path in ("/api/v1/free-now", "/api/health"):
-        response = api.get(path)
+        response = api.get(path, headers=owner)
         assert error(response) == (503, "database_unavailable")
         assert "hidden" not in response.text
+    # Without the secret it never asks the database.
+    for headers in ({}, {"Authorization": "Bearer wrong"}):
+        assert api.get("/api/health", headers=headers).json() == {"status": "ok"}
 
 
 def test_old_live_data_is_flagged_as_stale(engine):

@@ -154,6 +154,19 @@ test("room page shows the day, the week and what isn't known", async ({ page }) 
   await expect(page.getByRole("heading", { name: /Weekly classes/ })).toBeVisible();
 });
 
+test("rooms that may not be usable are marked and listed last", async ({ page }) => {
+  await page.goto("/");
+  const cards = page.getByRole("main").getByRole("listitem");
+  const marked = cards.filter({ hasText: "May not be usable:" });
+  await expect(marked.first()).toBeVisible();
+  const flags = (await cards.allInnerTexts()).map((t) => t.includes("May not be usable:"));
+  expect(flags.slice(flags.indexOf(true)).every(Boolean)).toBe(true);
+  expect(flags[0]).toBe(false);
+  await marked.first().getByRole("link").click();
+  await expect(page.getByText("May not be usable", { exact: true })).toBeVisible();
+  await expect(page.getByText(/This is a guess from the class schedule/)).toBeVisible();
+});
+
 test("unknown rooms get an explanation", async ({ page }) => {
   await page.goto("/rooms/ESJ-9999");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("ESJ-9999 isn't listed");

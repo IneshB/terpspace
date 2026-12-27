@@ -5,8 +5,9 @@ from pydantic import BaseModel, Field
 
 from app.availability.calendar import DayKind
 from app.availability.engine import Access, EndsBecause, OccupiedBy, Status
+from app.availability.service import Doubt
 
-Flag = Literal["access_not_confirmed", "rarely_scheduled"]
+Flag = Literal["access_not_confirmed", "may_not_be_usable"]
 WarningCode = Literal[
     "demo_data", "stale_data", "special_date", "outside_hours", "unassigned_classes"
 ]
@@ -88,7 +89,10 @@ class RoomSummary(BaseModel):
     room_type: str | None = Field(description="Null when unknown.")
     capacity: int | None = Field(description="Null when unknown.")
     features: list[str] | None = Field(description="Null when unknown.")
-    rarely_scheduled: bool
+    doubt: Doubt | None = Field(
+        description="A guess from the room's classes that students may not be able to use it. "
+        "Null doesn't mean it is open."
+    )
 
 
 class RoomAvailability(BaseModel):

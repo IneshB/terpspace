@@ -58,7 +58,8 @@ export interface Room {
   room_type: string | null;
   capacity: number | null;
   features: string[] | null;
-  rarely_scheduled: boolean;
+  /** A guess that students may not be able to use the room. Null doesn't mean it is open. */
+  doubt: "mostly_labs" | "few_classes" | "one_department" | null;
 }
 
 export interface RoomAvailability {

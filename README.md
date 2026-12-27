@@ -36,6 +36,7 @@ counts are samples added for the pictures.
 
 - Rooms scheduled free now, longest first, with search and filters for building and length
 - The same search for any date and time in the term
+- A "May not be usable" label on rooms that look like labs or department rooms, which are listed last
 - A page per room with its day timeline, weekly classes and access hours
 - A campus map with free-room counts, linked to a building list
 - Favorite rooms, saved in your browser
@@ -44,7 +45,7 @@ counts are samples added for the pictures.
 - Check-ins: say which room you're in, and see how many students are in each free room
 - Can be added to a phone's home screen and opened like an app
 - Distance sorting that keeps your location in the browser
-- Clear answers for spring break, finals, weekends and dates outside the term, instead of guesses
+- Clear answers for snow days, spring break, finals, weekends and dates outside the term, instead of guesses
 - Notices when data is old, incomplete or demo data
 
 ## Check-ins
@@ -185,6 +186,7 @@ Run these in `backend/`:
 |---|---|
 | `uv run python -m app.cli ingest` | Refresh from umd.io. Safe to repeat. |
 | `uv run python -m app.cli bookings` | Import room bookings. `--clear` deletes them. See the note above first. |
+| `uv run python -m app.cli close-day tomorrow --reason "Snow day"` | Mark a day as closed. `reopen-day` undoes it |
 | `uv run python -m app.cli seed-demo` | Load demo data |
 | `uv run python -m app.cli crosscheck` | Compare stored meetings with Jupiterp |
 | `uv run python -m scripts.build_demo_fixture` | Rebuild the demo file from live data |
@@ -199,6 +201,7 @@ Run these in `backend/`:
 | `TERPSPACE_STALE_AFTER_HOURS` | API | When to show the old-data notice |
 | `CRON_SECRET` | API | Turns on notifications. A random value of 32 characters or more |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | API | Optional: the Upstash Redis store. `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too |
+| `BOOKINGS` | API | Optional: `on` imports room bookings with the daily refresh. See the note above first |
 | `TERPSPACE_FIXED_NOW` | API | Development only: pin the clock |
 | `NEXT_PUBLIC_API_BASE_URL` | Frontend | API address, if it isn't `localhost:8000` in development or the website's own address in production |
 
@@ -229,7 +232,7 @@ empty in practice.
 
 ## Known limitations
 
-- Exams, maintenance and closures aren't in the data. Club and department bookings aren't either
+- Exams and maintenance aren't in the data. Club and department bookings aren't either
   while that import is off, so a room shown as free can be booked. In one February week, 25Live had
   about 870 bookings in listed rooms that the class schedule doesn't show.
 - Adding the site to a home screen, the map, favorites and turning on notifications have been tried on
@@ -242,9 +245,13 @@ empty in practice.
   take up to 45 seconds to show.
 - The Upstash store is tested against a stand-in and a local Redis server, not yet against Upstash.
 - Which rooms are general purpose classrooms isn't public, so some listed rooms may belong to a
-  department and be locked.
+  department and be locked. The "May not be usable" label is a guess from the class schedule: at least
+  half the weekly classes are labs, there are only one or two, or there are up to five and all from
+  one subject. On December 27, 2026 that was 119 of 562 rooms. It can miss some and mark others
+  wrongly.
 - Seats and room features are shown as unknown.
-- Weather closures aren't detected.
+- Weather closures aren't detected. The site owner marks them by hand, see
+  [docs/deployment.md](docs/deployment.md#snow-days-and-other-closures).
 - The check-in location check uses simulated locations in tests. Accuracy inside real buildings
   hasn't been measured.
 - Phone layouts are tested in emulated Chromium, not in automated tests on

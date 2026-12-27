@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app import reference
+from app.closures import ClosureError
 from app.ingestion.transform import Transformed, transform
 from app.models import (
     Building,
@@ -41,7 +42,7 @@ class IngestionError(RuntimeError):
 def safe_message(exc: Exception) -> str:
     """Our own errors in full; others by type, since drivers may include connection details."""
     name = type(exc).__name__
-    if isinstance(exc, IngestionError | ProviderError | LookupError):
+    if isinstance(exc, IngestionError | ProviderError | LookupError | ClosureError):
         return f"{name}: {exc}"[:2000]
     return name
 
@@ -93,7 +94,7 @@ def check_result(result: Transformed, previous_meetings: int | None, allow_shrin
         )
 
 
-def _last_run(session: Session, term_id: str, is_demo: bool) -> IngestionRun | None:
+def last_run(session: Session, term_id: str, is_demo: bool) -> IngestionRun | None:
     return session.scalar(
         select(IngestionRun)
         .where(
@@ -258,7 +259,7 @@ def run_ingestion(
             )
             # One writer at a time; the lock ends with the transaction.
             session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": ADVISORY_LOCK})
-            live = _last_run(session, term_id, is_demo=False)
+            live = last_run(session, term_id, is_demo=False)
             if snapshot.is_demo and live and not replace_live:
                 raise IngestionError("this database holds live data; refusing to load demo data")
             previous = None if snapshot.is_demo or not live else live.stats["meetings"]

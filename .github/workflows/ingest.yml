@@ -2,8 +2,9 @@ name: Refresh schedule
 
 on:
   schedule:
-    # Daily at 09:23 UTC, early morning on campus.
-    - cron: "23 9 * * *"
+    # The backup. Vercel refreshes the schedule early each morning (vercel.json), and this only
+    # does so if that didn't work. GitHub stops it after 60 days without activity in the repository.
+    - cron: "23 15 * * *"
   # Applies new migrations soon after they reach main.
   push:
     branches: [main]
@@ -57,12 +58,7 @@ jobs:
       - if: steps.check.outputs.ready == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          SHRINK: ${{ inputs.allow_shrink && '--allow-shrink' || '' }}
-        run: uv run --no-dev python -m app.cli ingest $SHRINK
-      # Room bookings from 25Live, only once the repository variable BOOKINGS says so.
-      - if: steps.check.outputs.ready == 'true' && vars.BOOKINGS == 'on'
-        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
-        run: uv run --no-dev python -m app.cli bookings
-      - if: steps.check.outputs.ready == 'true' && vars.BOOKINGS == 'off'
-        env: { DATABASE_URL: "${{ secrets.DATABASE_URL }}" }
-        run: uv run --no-dev python -m app.cli bookings --clear
+          OPTIONS: >-
+            ${{ inputs.allow_shrink && '--allow-shrink' || '' }}
+            ${{ github.event_name == 'schedule' && '--unless-newer-than 20' || '' }}
+        run: uv run --no-dev python -m app.cli ingest $OPTIONS
